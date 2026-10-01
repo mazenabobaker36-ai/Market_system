@@ -194,10 +194,6 @@ class StockWindow(QWidget):
         self.save_btn.setProperty("variant", "success")
         self.save_btn.clicked.connect(self.save_stock)
 
-        self.edit_btn = QPushButton("تعديل")
-        self.edit_btn.setProperty("variant", "primary")
-        self.edit_btn.clicked.connect(self.populate_selected_for_edit)
-
         self.delete_btn = QPushButton("حذف")
         self.delete_btn.setProperty("variant", "danger")
         self.delete_btn.clicked.connect(self.delete_selected_item)
@@ -211,7 +207,6 @@ class StockWindow(QWidget):
         self.refresh_btn.clicked.connect(self.refresh_table)
 
         btn_row.addWidget(self.save_btn)
-        btn_row.addWidget(self.edit_btn)
         btn_row.addWidget(self.delete_btn)
         btn_row.addWidget(self.form_clear_btn)
         btn_row.addStretch()
@@ -223,9 +218,9 @@ class StockWindow(QWidget):
         self.form_box.setVisible(False)
 
         # Table
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([
-            "المعرف", "الباركوود", "اسم المنتج", "التصنيف", "المخزون", "السعر", "تاريخ الانتهاء", "الإجراء",
+            "المعرف", "الباركوود", "اسم المنتج", "التصنيف", "المخزون", "السعر", "تاريخ الانتهاء",
         ])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -233,12 +228,13 @@ class StockWindow(QWidget):
         self.table.setAlternatingRowColors(False)
         self.table.setShowGrid(False)
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setEditTriggers(QAbstractItemView.DoubleClicked)
+        self.table.itemChanged.connect(self._save_inline_edit)
         root_layout.addWidget(self.table)
 
         self._all_products = []
 
-        # connect table selection to edit helper
+        # Product cells are edited directly by double-clicking them.
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
 
         # apply role-based permissions
@@ -393,10 +389,6 @@ class StockWindow(QWidget):
             self.save_btn.setVisible(not is_saler)
             self.save_btn.setEnabled(not is_saler)
 
-        if hasattr(self, "edit_btn"):
-            self.edit_btn.setVisible(not is_saler)
-            self.edit_btn.setEnabled(not is_saler)
-
         if hasattr(self, "delete_btn"):
             self.delete_btn.setVisible(not is_saler)
             self.delete_btn.setEnabled(not is_saler)
@@ -415,8 +407,12 @@ class StockWindow(QWidget):
         if hasattr(self, "category_combo"):
             self.category_combo.setEnabled(editable)
 
-        # Table is strictly read-only
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        # Administrators can edit product cells directly by double-clicking.
+        self.table.setEditTriggers(
+            QAbstractItemView.NoEditTriggers
+            if is_saler
+            else QAbstractItemView.DoubleClicked
+        )
 
     def _clear_search(self):
         self.search_input.clear()
@@ -449,28 +445,63 @@ class StockWindow(QWidget):
     def _on_table_selection_changed(self):
         role = (self.current_user_role or "").strip().lower()
         if role in {"saler", "seller", "بائع"}:
-            if hasattr(self, "edit_btn"):
-                self.edit_btn.setEnabled(False)
             if hasattr(self, "delete_btn"):
                 self.delete_btn.setEnabled(False)
             return
 
         selected = self.table.selectedItems()
         if not selected:
-            self.edit_btn.setEnabled(False)
             self.delete_btn.setEnabled(False)
             return
-        self.edit_btn.setEnabled(True)
         self.delete_btn.setEnabled(True)
 
-    def edit_product_by_id(self, product_id):
-        """Select a product row and open the existing edit form."""
-        for row, mapped_id in self._row_id_map.items():
-            if mapped_id == product_id:
-                self.table.selectRow(row)
-                self.populate_selected_for_edit()
+    def _save_inline_edit(self, item: QTableWidgetItem):
+        """Persist a changed product cell after direct table editing."""
+        role = (self.current_user_role or "").strip().lower()
+        if role in {"saler", "seller", "بائع"} or item.column() == 0:
+            return
+
+        row = item.row()
+        product_id = self._row_id_map.get(row)
+        if not product_id:
+            return
+
+        try:
+            value = item.text().strip()
+            if item.column() == 1:
+                field, parsed = "barcode", value
+            elif item.column() == 2:
+                field, parsed = "name", value
+            elif item.column() == 3:
+                field, parsed = "category", value or "أخرى"
+            elif item.column() == 4:
+                field, parsed = "stock_qty", float(value.replace(",", "."))
+            elif item.column() == 5:
+                field, parsed = "default_price", float(
+                    value.replace("ج.م", "").replace(",", ".").strip()
+                )
+            elif item.column() == 6:
+                field, parsed = "expiry_date", value or None
+            else:
                 return
-        QMessageBox.warning(self, "خطأ", "تعذر تحديد المنتج للتعديل")
+
+            if field in {"name", "barcode"} and not parsed:
+                raise ValueError("الاسم والباركود مطلوبان")
+            if field in {"stock_qty", "default_price"} and parsed < 0:
+                raise ValueError("لا يمكن إدخال قيمة سالبة")
+
+            with self.db._connect() as conn:
+                conn.execute(
+                    f"UPDATE Products SET {field} = ? WHERE id = ?",
+                    (parsed, int(product_id)),
+                )
+            self.refresh_table()
+        except (ValueError, TypeError) as exc:
+            QMessageBox.warning(self, "قيمة غير صحيحة", str(exc))
+            self.refresh_table()
+        except Exception as exc:
+            QMessageBox.critical(self, "خطأ أثناء التحديث", str(exc))
+            self.refresh_table()
 
     def populate_selected_for_edit(self):
         role = (self.current_user_role or "").strip().lower()
@@ -762,6 +793,7 @@ class StockWindow(QWidget):
 
     def _render_table(self, products):
         self._row_id_map = {}
+        self.table.blockSignals(True)
         self.table.setRowCount(len(products))
 
         for row_idx, p in enumerate(products):
@@ -788,7 +820,10 @@ class StockWindow(QWidget):
                     items[2].setIcon(QIcon(pm.scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
 
             for col, item in enumerate(items):
-                item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                if col == 0:
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                else:
+                    item.setFlags(item.flags() | Qt.ItemIsEditable)
                 self.table.setItem(row_idx, col, item)
 
             # Row color-coding based on stock availability
@@ -806,17 +841,8 @@ class StockWindow(QWidget):
                 self.table.item(row_idx, col).setBackground(bg)
                 self.table.item(row_idx, col).setForeground(fg)
 
-            edit_btn = QPushButton("تعديل")
-            edit_btn.setProperty("variant", "primary")
-            edit_btn.clicked.connect(
-                lambda _, product_id=p.get("id"): self.edit_product_by_id(product_id)
-            )
-            is_saler = (self.current_user_role or "").strip().lower() in {"saler", "seller", "بائع"}
-            edit_btn.setVisible(not is_saler)
-            edit_btn.setEnabled(not is_saler)
-            self.table.setCellWidget(row_idx, 7, edit_btn)
-
         self.table.resizeColumnsToContents()
+        self.table.blockSignals(False)
         self._on_table_selection_changed()
         self.apply_role_permissions()
 
