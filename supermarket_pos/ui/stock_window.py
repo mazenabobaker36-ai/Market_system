@@ -223,9 +223,9 @@ class StockWindow(QWidget):
         self.form_box.setVisible(False)
 
         # Table
-        self.table = QTableWidget(0, 7)
+        self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels([
-            "المعرف", "الباركوود", "اسم المنتج", "التصنيف", "المخزون", "السعر", "تاريخ الانتهاء",
+            "المعرف", "الباركوود", "اسم المنتج", "التصنيف", "المخزون", "السعر", "تاريخ الانتهاء", "الإجراء",
         ])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -240,7 +240,6 @@ class StockWindow(QWidget):
 
         # connect table selection to edit helper
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
-        self.table.doubleClicked.connect(lambda _index: self.populate_selected_for_edit())
 
         # apply role-based permissions
         self.apply_role_permissions()
@@ -463,6 +462,15 @@ class StockWindow(QWidget):
             return
         self.edit_btn.setEnabled(True)
         self.delete_btn.setEnabled(True)
+
+    def edit_product_by_id(self, product_id):
+        """Select a product row and open the existing edit form."""
+        for row, mapped_id in self._row_id_map.items():
+            if mapped_id == product_id:
+                self.table.selectRow(row)
+                self.populate_selected_for_edit()
+                return
+        QMessageBox.warning(self, "خطأ", "تعذر تحديد المنتج للتعديل")
 
     def populate_selected_for_edit(self):
         role = (self.current_user_role or "").strip().lower()
@@ -797,6 +805,16 @@ class StockWindow(QWidget):
             for col in range(7):
                 self.table.item(row_idx, col).setBackground(bg)
                 self.table.item(row_idx, col).setForeground(fg)
+
+            edit_btn = QPushButton("تعديل")
+            edit_btn.setProperty("variant", "primary")
+            edit_btn.clicked.connect(
+                lambda _, product_id=p.get("id"): self.edit_product_by_id(product_id)
+            )
+            is_saler = (self.current_user_role or "").strip().lower() in {"saler", "seller", "بائع"}
+            edit_btn.setVisible(not is_saler)
+            edit_btn.setEnabled(not is_saler)
+            self.table.setCellWidget(row_idx, 7, edit_btn)
 
         self.table.resizeColumnsToContents()
         self._on_table_selection_changed()

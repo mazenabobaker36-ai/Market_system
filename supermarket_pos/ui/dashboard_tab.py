@@ -1,4 +1,4 @@
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor
 from PyQt5.QtWidgets import (
     QFrame,
@@ -13,6 +13,15 @@ from PyQt5.QtWidgets import (
     QWidget,
     QBoxLayout,
 )
+
+
+class ClickableStatCard(QFrame):
+    clicked = pyqtSignal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 class DashboardTab(QWidget):
@@ -73,6 +82,11 @@ class DashboardTab(QWidget):
         c4, self.invoices_value = self._stat_card(
             "🗑", "المنتجات المنتهية / النفاد", "0", "مطلوب إجراء", "out_of_stock"
         )
+        self.card_low_stock = c3
+        self.card_out_of_stock = c4
+        for alert_card in (self.card_low_stock, self.card_out_of_stock):
+            alert_card.setCursor(Qt.PointingHandCursor)
+            alert_card.setToolTip("اضغط لعرض المنتجات التي تحتاج إلى إجراء")
 
         # Improve contrast and readability for stat cards
         try:
@@ -270,7 +284,7 @@ class DashboardTab(QWidget):
     # Stat card builder
     # ------------------------------------------------------------------
     def _stat_card(self, icon, title, value, sub, variant):
-        card = QFrame()
+        card = ClickableStatCard()
         card.setProperty("card", "stat")
         card.setProperty("cardVariant", variant)
 

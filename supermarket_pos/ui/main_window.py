@@ -44,13 +44,24 @@ from licensing import LicenseCheckWorker, LicenseLockOverlay, LicenseManager
 from sync import SyncWorker
 
 
+def is_weighted_product(product: dict) -> bool:
+    text = " ".join(
+        str(product.get(key) or "") for key in ("name", "category", "unit")
+    ).lower()
+    return any(term in text for term in (
+        "كيلو", "كجم", "وزن", "جبنة", "جبن", "لحمة", "لحم", "دجاج",
+        "سمك", "توابل", "بهارات", "مكسرات", "kg", "kilo", "cheese",
+        "meat", "chicken", "spice", "nuts",
+    ))
+
+
 class SquareProductCard(QFrame):
     """Redesigned and expanded Product Card widget for POS quick menu grid."""
     def __init__(self, product: dict, on_click_callback, parent=None):
         super().__init__(parent)
         self.product = product
         self.on_click_callback = on_click_callback
-        self.setMinimumSize(155, 172)
+        self.setMinimumSize(155, 214)
         self.setObjectName("squareProductCard")
         self.setAttribute(Qt.WA_Hover, True)
         self._build_ui()
@@ -113,6 +124,21 @@ class SquareProductCard(QFrame):
         badge_row.addWidget(self.price_label, 1)
         badge_row.addWidget(self.stock_label, 1)
         layout.addLayout(badge_row)
+
+        if is_weighted_product(self.product):
+            weight_row = QHBoxLayout()
+            weight_row.setContentsMargins(0, 2, 0, 0)
+            weight_row.setSpacing(2)
+            for label, weight in (("¼", 0.25), ("½", 0.5), ("¾", 0.75), ("1 ك", 1.0)):
+                weight_btn = QPushButton(label)
+                weight_btn.setToolTip(f"إضافة {label} كيلو")
+                weight_btn.setProperty("variant", "outline")
+                weight_btn.setFixedHeight(24)
+                weight_btn.clicked.connect(
+                    lambda _, value=weight: self.on_click_callback(self.product, value)
+                )
+                weight_row.addWidget(weight_btn)
+            layout.addLayout(weight_row)
 
         self._apply_card_style(is_out)
 
@@ -593,6 +619,10 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _open_stock_alert(self, _filter_name: str):
+        """Open stock management from either inventory alert card."""
+        self.switch_page("stock")
+
     def toggle_sidebar(self):
         self.sidebar_collapsed = not self.sidebar_collapsed
         width = 84 if self.sidebar_collapsed else 260
@@ -677,6 +707,11 @@ class MainWindow(QMainWindow):
             if hasattr(self.dashboard_tab, "card_total_products"):
                 self.dashboard_tab.card_total_products.setCursor(Qt.PointingHandCursor)
                 self.dashboard_tab.card_total_products.mousePressEvent = lambda event: self.switch_page("stock")
+
+            if hasattr(self.dashboard_tab, "card_low_stock"):
+                self.dashboard_tab.card_low_stock.clicked.connect(lambda: self._open_stock_alert("low"))
+            if hasattr(self.dashboard_tab, "card_out_of_stock"):
+                self.dashboard_tab.card_out_of_stock.clicked.connect(lambda: self._open_stock_alert("out"))
 
             # connect shortcut cards
             if hasattr(self.dashboard_tab, 'shortcut_cards'):
@@ -899,18 +934,6 @@ class MainWindow(QMainWindow):
         scan_layout.addWidget(self.amount_btn, 3, 2, 1, 2)
         scan_layout.addWidget(self.add_btn, 4, 0, 1, 4)
 
-        self.weight_presets_layout = QHBoxLayout()
-        self.weight_preset_buttons = []
-        for label, weight in (("1/4 كيلو (0.25)", 0.25), ("1/2 كيلو (0.50)", 0.50),
-                              ("3/4 كيلو (0.75)", 0.75), ("1 كيلو (1.00)", 1.0),
-                              ("2 كيلو (2.00)", 2.0)):
-            preset_btn = QPushButton(label)
-            preset_btn.setProperty("variant", "outline")
-            preset_btn.clicked.connect(lambda _, value=weight: self.add_weight_preset(value))
-            self.weight_presets_layout.addWidget(preset_btn)
-            self.weight_preset_buttons.append(preset_btn)
-        scan_layout.addWidget(QLabel("أزرار الأوزان الجاهزة:"), 5, 0)
-        scan_layout.addLayout(self.weight_presets_layout, 5, 1, 1, 3)
 
         self.cart_table = QTableWidget(0, 6)
         self.cart_table.setHorizontalHeaderLabels([
@@ -1096,17 +1119,7 @@ class MainWindow(QMainWindow):
         self._filter_products_side(search_txt, getattr(self, "active_category", "الكل"))
 
     def _is_weighted_product(self, product: dict) -> bool:
-        """Identify products normally sold by kilogram for quick weight selection."""
-        text = " ".join(
-            str(product.get(key) or "")
-            for key in ("name", "category", "unit")
-        ).lower()
-        weighted_terms = (
-            "كيلو", "كجم", "وزن", "جبنة", "جبن", "لحمة", "لحم", "دجاج",
-            "سمك", "توابل", "بهارات", "مكسرات", "جبنة", "kg", "kilo",
-            "cheese", "meat", "chicken", "spice", "nuts",
-        )
-        return any(term in text for term in weighted_terms)
+        return is_weighted_product(product)
 
     def _product_category(self, product: dict) -> str:
         """Extract product category string with fallback heuristics."""
@@ -1316,12 +1329,15 @@ class MainWindow(QMainWindow):
         self.refresh_cart()
         self._hide_quick_products_panel()
 
-    def _select_product(self, product: dict):
-        """Open a standardized 3-step selection dialog:
-        1. Step 1 (QR/Barcode): Product & Barcode details + Image preview (Read-only)
-        2. Step 2 (Quantity): Initial focus with quick +/- controls
-        3. Step 3 (Unit Price): Price confirmation before adding to cart
+    def _select_product(self, product: dict, preset_weight: Optional[float] = None):
+        """Select a product or directly add a weighted preset from its card.
+
+        The normal selection path opens a three-step dialog for product details,
+        quantity, and read-only inventory pricing.
         """
+        if preset_weight is not None:
+            self._add_weighted_product(product, preset_weight)
+            return
         self.current_product = product
         self._hide_quick_products_panel()
         dlg = QDialog(self)
