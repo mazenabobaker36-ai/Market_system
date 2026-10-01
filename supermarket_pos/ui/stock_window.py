@@ -240,6 +240,7 @@ class StockWindow(QWidget):
 
         # connect table selection to edit helper
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
+        self.table.doubleClicked.connect(lambda _index: self.populate_selected_for_edit())
 
         # apply role-based permissions
         self.apply_role_permissions()

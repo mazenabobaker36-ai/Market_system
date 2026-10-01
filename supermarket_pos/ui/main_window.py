@@ -277,6 +277,9 @@ class MainWindow(QMainWindow):
         self.sync_worker = None
         self.current_product = None
         self.cart = []
+        self.barcode_scan_timer = QTimer(self)
+        self.barcode_scan_timer.setSingleShot(True)
+        self.barcode_scan_timer.setInterval(180)
 
         raw_role = (self.current_user.get("role") or "").strip().lower()
         role_map = {
@@ -852,8 +855,10 @@ class MainWindow(QMainWindow):
         scan_layout = QGridLayout(scan_box)
 
         self.barcode_input = QLineEdit()
-        self.barcode_input.setPlaceholderText("امسح الباركود ثم اضغط إدخال")
+        self.barcode_input.setPlaceholderText("امسح الباركود وسيتم البحث تلقائياً")
         self.barcode_input.returnPressed.connect(self.on_scan_barcode)
+        self.barcode_input.textChanged.connect(self._schedule_barcode_scan)
+        self.barcode_scan_timer.timeout.connect(self.on_scan_barcode)
 
         self.product_label = QLabel("المنتج: -")
         self.product_label.setStyleSheet("color: #334155; font-weight: 600;")
@@ -1089,6 +1094,19 @@ class MainWindow(QMainWindow):
         self._refresh_pos_category_dropdown()
         search_txt = self.product_search_input.text() if hasattr(self, "product_search_input") else ""
         self._filter_products_side(search_txt, getattr(self, "active_category", "الكل"))
+
+    def _is_weighted_product(self, product: dict) -> bool:
+        """Identify products normally sold by kilogram for quick weight selection."""
+        text = " ".join(
+            str(product.get(key) or "")
+            for key in ("name", "category", "unit")
+        ).lower()
+        weighted_terms = (
+            "كيلو", "كجم", "وزن", "جبنة", "جبن", "لحمة", "لحم", "دجاج",
+            "سمك", "توابل", "بهارات", "مكسرات", "جبنة", "kg", "kilo",
+            "cheese", "meat", "chicken", "spice", "nuts",
+        )
+        return any(term in text for term in weighted_terms)
 
     def _product_category(self, product: dict) -> str:
         """Extract product category string with fallback heuristics."""
@@ -1363,9 +1381,12 @@ class MainWindow(QMainWindow):
         minus_btn.setFixedWidth(42)
         minus_btn.setProperty("variant", "outline")
 
-        qty_spin = QSpinBox()
-        qty_spin.setMinimum(1)
-        qty_spin.setMaximum(max(1, int(stock_avail)))
+        is_weighted = self._is_weighted_product(product)
+        qty_spin = QDoubleSpinBox()
+        qty_spin.setDecimals(3 if is_weighted else 0)
+        qty_spin.setMinimum(0.001 if is_weighted else 1)
+        qty_spin.setMaximum(max(0.001 if is_weighted else 1, stock_avail))
+        qty_spin.setSingleStep(0.25 if is_weighted else 1)
         qty_spin.setValue(1)
         qty_spin.setStyleSheet("font-size: 15px; font-weight: bold; padding: 4px;")
 
@@ -1377,6 +1398,20 @@ class MainWindow(QMainWindow):
         qty_control_layout.addWidget(qty_spin, 1)
         qty_control_layout.addWidget(plus_btn)
         step2_layout.addLayout(qty_control_layout)
+        if is_weighted:
+            preset_layout = QHBoxLayout()
+            for preset_label, preset_weight in (
+                ("ربع كيلو", 0.25), ("نصف كيلو", 0.5),
+                ("ثلاثة أرباع", 0.75), ("كيلو", 1.0), ("2 كيلو", 2.0),
+            ):
+                preset = QPushButton(preset_label)
+                preset.setProperty("variant", "outline")
+                preset.clicked.connect(
+                    lambda _, value=preset_weight: qty_spin.setValue(min(value, stock_avail))
+                )
+                preset_layout.addWidget(preset)
+            step2_layout.addWidget(QLabel("أوزان جاهزة:"))
+            step2_layout.addLayout(preset_layout)
         layout.addWidget(step2_box)
 
         # --- STEP 3: Unit Price Modification & Confirmation ---
@@ -1411,8 +1446,9 @@ class MainWindow(QMainWindow):
         qty_spin.valueChanged.connect(lambda _: _recalc())
         price_spin.valueChanged.connect(lambda _: _recalc())
 
-        minus_btn.clicked.connect(lambda: qty_spin.setValue(max(1, qty_spin.value() - 1)))
-        plus_btn.clicked.connect(lambda: qty_spin.setValue(min(int(stock_avail), qty_spin.value() + 1)))
+        step = 0.25 if is_weighted else 1
+        minus_btn.clicked.connect(lambda: qty_spin.setValue(max(qty_spin.minimum(), qty_spin.value() - step)))
+        plus_btn.clicked.connect(lambda: qty_spin.setValue(min(qty_spin.maximum(), qty_spin.value() + step)))
 
         # Sequential focus progression: Step 2 (Qty) -> Step 3 (Price) -> Add
         qty_spin.editingFinished.connect(lambda: price_spin.setFocus())
@@ -1433,7 +1469,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(actions)
 
         def _on_add():
-            qty = int(qty_spin.value())
+            qty = float(qty_spin.value())
             price = default_price
             if qty <= 0:
                 QMessageBox.warning(dlg, "خطأ", "الكمية يجب أن تكون أكبر من صفر")
@@ -1448,6 +1484,7 @@ class MainWindow(QMainWindow):
                 if item.get("product_id") == pid:
                     item["manual_price"] = default_price
                     item["qty"] += qty
+                    item["is_weighted"] = is_weighted
                     self.refresh_cart()
                     dlg.accept()
                     return
@@ -1459,7 +1496,7 @@ class MainWindow(QMainWindow):
                 "qty": qty,
                 "base_price": default_price,
                 "manual_price": default_price,
-                "is_weighted": False,
+                "is_weighted": is_weighted,
             })
             self.refresh_cart()
             self._hide_quick_products_panel()
@@ -1781,6 +1818,13 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Actions
     # ------------------------------------------------------------------
+    def _schedule_barcode_scan(self, text: str):
+        """Submit scanner input after a short pause, without requiring Enter."""
+        barcode = text.strip()
+        self.barcode_scan_timer.stop()
+        if len(barcode) >= 6 and self.current_product is None:
+            self.barcode_scan_timer.start()
+
     def on_scan_barcode(self):
         barcode = self.barcode_input.text().strip()
         if not barcode:

@@ -1,4 +1,4 @@
-from PyQt5.QtCore import QDate, QSizeF, Qt
+from PyQt5.QtCore import QDate, QTimer, QSizeF, Qt
 from PyQt5.QtGui import QTextDocument
 from PyQt5.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
 from PyQt5.QtWidgets import (
@@ -36,6 +36,9 @@ class CashierWindow(QMainWindow):
         self.login_history_id = login_history_id
         self.current_product = None
         self.cart = []
+        self.barcode_scan_timer = QTimer(self)
+        self.barcode_scan_timer.setSingleShot(True)
+        self.barcode_scan_timer.setInterval(180)
 
         self.setWindowTitle(
             f"Super Market POS - المستخدم: {current_user['username']} ({current_user['role']})"
@@ -88,8 +91,10 @@ class CashierWindow(QMainWindow):
         scan_layout.setVerticalSpacing(10)
 
         self.barcode_input = QLineEdit()
-        self.barcode_input.setPlaceholderText("امسح الرمز هنا ثم Enter")
+        self.barcode_input.setPlaceholderText("امسح الباركود وسيتم البحث تلقائياً")
         self.barcode_input.returnPressed.connect(self.on_scan_barcode)
+        self.barcode_input.textChanged.connect(self._schedule_barcode_scan)
+        self.barcode_scan_timer.timeout.connect(self.on_scan_barcode)
 
         self.product_label = QLabel("المنتج: -")
         self.product_label.setProperty("role", "muted")
@@ -374,6 +379,11 @@ class CashierWindow(QMainWindow):
         layout.addWidget(self.expiry_table)
         layout.addWidget(login_box)
         return root
+
+    def _schedule_barcode_scan(self, text: str):
+        self.barcode_scan_timer.stop()
+        if len(text.strip()) >= 6 and self.current_product is None:
+            self.barcode_scan_timer.start()
 
     def on_scan_barcode(self):
         barcode = self.barcode_input.text().strip()
