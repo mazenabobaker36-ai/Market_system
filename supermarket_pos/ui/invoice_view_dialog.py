@@ -455,14 +455,20 @@ class InvoiceViewDialog(QDialog):
 
             printer.setDocName(f"Invoice-{self.invoice_data.get('invoice_no', 'INV')}")
             printer.setFullPage(True)
-            printer.setPaperSize(QSizeF(80, 297), QPrinter.Millimeter)
+            printer.setPaperSize(QSizeF(80, 100), QPrinter.Millimeter)
             printer.setPageMargins(0, 0, 0, 0, QPrinter.Millimeter)
 
             document = QTextDocument()
+            document.setDocumentMargin(0)
+            document.setHtml(self._render_html())
             page_width = printer.pageRect(QPrinter.Point).width()
             if page_width > 0:
                 document.setTextWidth(page_width)
-            document.setHtml(self._render_html())
+            content_height = document.documentLayout().documentSize().height()
+            paper_height_mm = max(25.0, content_height * 25.4 / 72.0 + 3.0)
+            printer.setPaperSize(QSizeF(80, paper_height_mm), QPrinter.Millimeter)
+            printer.setPageMargins(0, 0, 0, 0, QPrinter.Millimeter)
+            document.setPageSize(QSizeF(page_width, content_height))
             document.print_(printer)
             QMessageBox.information(self, "طباعة الفاتورة", "تم إرسال الفاتورة للطباعة مباشرة 🖨️")
         except Exception as e:

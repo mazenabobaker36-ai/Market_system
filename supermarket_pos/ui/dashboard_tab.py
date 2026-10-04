@@ -84,9 +84,13 @@ class DashboardTab(QWidget):
         )
         self.card_low_stock = c3
         self.card_out_of_stock = c4
+        c3.setObjectName("lowStockAlertCard")
+        c4.setObjectName("expiredStockAlertCard")
         for alert_card in (self.card_low_stock, self.card_out_of_stock):
             alert_card.setCursor(Qt.PointingHandCursor)
             alert_card.setToolTip("اضغط لعرض المنتجات التي تحتاج إلى إجراء")
+            alert_card.setMinimumHeight(132)
+            alert_card.setMinimumWidth(150)
 
         # Improve contrast and readability for stat cards
         try:
@@ -101,14 +105,20 @@ class DashboardTab(QWidget):
             c2.setStyleSheet('QFrame { background: #ffffff; border-radius: 12px; } QLabel { color: #1e293b; } QLabel#statValueLabel { color: #1e293b; }')
         except Exception:
             pass
-        try:
-            c3.setStyleSheet('QFrame { background: #fffbeb; border-radius: 12px; } QLabel { color: #1e293b; } QLabel#statValueLabel { color: #1e293b; }')
-        except Exception:
-            pass
-        try:
-            c4.setStyleSheet('QFrame { background: #fef2f2; border-radius: 12px; } QLabel { color: #1e293b; } QLabel#statValueLabel { color: #1e293b; }')
-        except Exception:
-            pass
+        c3.setStyleSheet(
+            "QFrame#lowStockAlertCard { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 12px; }"
+            "QFrame#lowStockAlertCard:hover { background: #fef3c7; border: 2px solid #f59e0b; }"
+            "QFrame#lowStockAlertCard QLabel { color: #78350f; background: transparent; }"
+            "QFrame#lowStockAlertCard QLabel#statValueLabel { color: #b45309; font-size: 26px; font-weight: 900; }"
+            "QFrame#lowStockAlertCard QLabel#statSubLabel { color: #92400e; }"
+        )
+        c4.setStyleSheet(
+            "QFrame#expiredStockAlertCard { background: #fff1f2; border: 1px solid #fda4af; border-radius: 12px; }"
+            "QFrame#expiredStockAlertCard:hover { background: #ffe4e6; border: 2px solid #f43f5e; }"
+            "QFrame#expiredStockAlertCard QLabel { color: #881337; background: transparent; }"
+            "QFrame#expiredStockAlertCard QLabel#statValueLabel { color: #be123c; font-size: 26px; font-weight: 900; }"
+            "QFrame#expiredStockAlertCard QLabel#statSubLabel { color: #9f1239; }"
+        )
 
         top_grid.addWidget(c1, 0, 0)
         top_grid.addWidget(c2, 0, 1)
@@ -393,8 +403,6 @@ class DashboardTab(QWidget):
         summary = self.db.get_dashboard_summary()
         self.products_value.setText(str(summary["products_count"]))
         self.sales_value.setText(f"{summary['sales_today']:.2f} $")
-        self.invoices_value.setText(str(summary.get("invoices_today", 0)))
-
         expiry_rows = self.db.get_expiry_report(days=60)
         expired_count = sum(1 for r in expiry_rows if r.get("expiry_status") == "EXPIRED")
         near_count = sum(1 for r in expiry_rows if r.get("expiry_status") == "NEAR_EXPIRY")
@@ -410,12 +418,13 @@ class DashboardTab(QWidget):
         # count of out of stock products (stock_qty == 0)
         out_of_stock_count = sum(1 for p in all_products if float(p.get("stock_qty", 0) or 0) <= 0)
 
-        self.low_stock_value.setText(str(near_count + expired_count))
+        self.low_stock_value.setText(str(low_stock_count))
+        self.invoices_value.setText(str(expired_count + out_of_stock_count))
         # show count of unique available items in stock (distinct active products where stock > 0)
         self.inv_in_stock.setText(str(available_items_count))
         # show number of low-stock product SKUs
         self.inv_low_stock.setText(str(low_stock_count))
-        self.inv_expired.setText(str(expired_count if expired_count > 0 else out_of_stock_count))
+        self.inv_expired.setText(str(expired_count + out_of_stock_count))
 
         # update suppliers count on dashboard
         try:

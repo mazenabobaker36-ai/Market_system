@@ -8,6 +8,7 @@ from PyQt5.QtCore import QDate, QSize, Qt
 from PyQt5.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QCompleter,
     QDateEdit,
@@ -32,6 +33,7 @@ from PyQt5.QtWidgets import (
 )
 
 from utils.paths import PRODUCT_IMAGES_DIR
+from utils.products import is_weighted_product
 
 
 class StockWindow(QWidget):
@@ -70,10 +72,21 @@ class StockWindow(QWidget):
         self.add_btn.setProperty("variant", "primary")
         self.add_btn.clicked.connect(self._show_form)
 
+        self.edit_btn = QPushButton("تعديل المحدد")
+        self.edit_btn.setProperty("variant", "outline")
+        self.edit_btn.clicked.connect(self.populate_selected_for_edit)
+
+        self.delete_btn = QPushButton("حذف المحدد")
+        self.delete_btn.setProperty("variant", "danger")
+        self.delete_btn.clicked.connect(self.delete_selected_item)
+        self.delete_btn.setEnabled(False)
+
         header_row.addWidget(page_title)
         header_row.addStretch()
         header_row.addWidget(self.excel_info_btn)
         header_row.addWidget(self.import_excel_btn)
+        header_row.addWidget(self.edit_btn)
+        header_row.addWidget(self.delete_btn)
         header_row.addWidget(self.add_btn)
         root_layout.addLayout(header_row)
 
@@ -118,6 +131,8 @@ class StockWindow(QWidget):
         self.expiry_input = QDateEdit()
         self.expiry_input.setCalendarPopup(True)
         self.expiry_input.setDate(QDate.currentDate().addDays(30))
+        self.is_weighted_checkbox = QCheckBox("سعر بالكيلو / Kilo Item")
+        self.is_weighted_checkbox.setToolTip("فعّل هذا الخيار لبيع المنتج بالوزن وسعر الكيلو")
 
         # Strict SELECT Dropdown List for Category (Non-Editable)
         cat_layout = QHBoxLayout()
@@ -152,6 +167,7 @@ class StockWindow(QWidget):
         grid.addWidget(self.expiry_input, 2, 1)
         grid.addWidget(QLabel("التصنيف / القسم:"), 2, 2)
         grid.addLayout(cat_layout, 2, 3)
+        grid.addWidget(self.is_weighted_checkbox, 3, 0, 1, 2)
 
         # Image Upload Section (Thumbnail preview + Select/Remove buttons)
         img_container = QVBoxLayout()
@@ -194,10 +210,6 @@ class StockWindow(QWidget):
         self.save_btn.setProperty("variant", "success")
         self.save_btn.clicked.connect(self.save_stock)
 
-        self.delete_btn = QPushButton("حذف")
-        self.delete_btn.setProperty("variant", "danger")
-        self.delete_btn.clicked.connect(self.delete_selected_item)
-
         self.form_clear_btn = QPushButton("إلغاء")
         self.form_clear_btn.setProperty("variant", "outline")
         self.form_clear_btn.clicked.connect(self._cancel_form)
@@ -207,12 +219,11 @@ class StockWindow(QWidget):
         self.refresh_btn.clicked.connect(self.refresh_table)
 
         btn_row.addWidget(self.save_btn)
-        btn_row.addWidget(self.delete_btn)
         btn_row.addWidget(self.form_clear_btn)
         btn_row.addStretch()
         btn_row.addWidget(self.refresh_btn)
 
-        grid.addLayout(btn_row, 3, 0, 1, 5)
+        grid.addLayout(btn_row, 4, 0, 1, 5)
         root_layout.addWidget(self.form_box)
         # Keep the inventory table expanded by default; the form opens on demand.
         self.form_box.setVisible(False)
@@ -391,7 +402,8 @@ class StockWindow(QWidget):
 
         if hasattr(self, "delete_btn"):
             self.delete_btn.setVisible(not is_saler)
-            self.delete_btn.setEnabled(not is_saler)
+        if hasattr(self, "edit_btn"):
+            self.edit_btn.setVisible(not is_saler)
 
         if hasattr(self, "form_clear_btn"):
             self.form_clear_btn.setVisible(not is_saler)
@@ -404,6 +416,7 @@ class StockWindow(QWidget):
         self.qty_input.setEnabled(editable)
         self.price_input.setEnabled(editable)
         self.expiry_input.setEnabled(editable)
+        self.is_weighted_checkbox.setEnabled(editable)
         if hasattr(self, "category_combo"):
             self.category_combo.setEnabled(editable)
 
@@ -435,6 +448,7 @@ class StockWindow(QWidget):
         self.qty_input.setText("1")
         self.price_input.setText("0")
         self.expiry_input.setDate(QDate.currentDate().addDays(30))
+        self.is_weighted_checkbox.setChecked(False)
         if hasattr(self, "category_combo"):
             self.category_combo.setCurrentIndex(0)
         self.editing_product_id = None
@@ -447,13 +461,17 @@ class StockWindow(QWidget):
         if role in {"saler", "seller", "بائع"}:
             if hasattr(self, "delete_btn"):
                 self.delete_btn.setEnabled(False)
+            if hasattr(self, "edit_btn"):
+                self.edit_btn.setEnabled(False)
             return
 
         selected = self.table.selectedItems()
         if not selected:
             self.delete_btn.setEnabled(False)
+            self.edit_btn.setEnabled(False)
             return
         self.delete_btn.setEnabled(True)
+        self.edit_btn.setEnabled(True)
 
     def _save_inline_edit(self, item: QTableWidgetItem):
         """Persist a changed product cell after direct table editing."""
@@ -526,8 +544,9 @@ class StockWindow(QWidget):
         self.editing_product_id = pid
         self.barcode_input.setText(prod.get('barcode') or "")
         self.name_input.setText(prod.get('name') or "")
-        self.qty_input.setText(str(int(float(prod.get('stock_qty') or 0))))
+        self.qty_input.setText(f"{float(prod.get('stock_qty') or 0):g}")
         self.price_input.setText(f"{float(prod.get('default_price') or 0.0):.2f}")
+        self.is_weighted_checkbox.setChecked(is_weighted_product(prod))
         if hasattr(self, "category_combo"):
             self.category_combo.setCurrentText(prod.get("category") or "أخرى")
 
@@ -609,14 +628,15 @@ class StockWindow(QWidget):
                     cur.execute(
                         """
                         UPDATE Products
-                        SET barcode = ?, name = ?, stock_qty = ?, default_price = ?, expiry_date = ?, image_path = ?, category = ?
+                        SET barcode = ?, name = ?, stock_qty = ?, default_price = ?, expiry_date = ?, image_path = ?, category = ?, is_weighted = ?
                         WHERE id = ?
                         """,
-                        (barcode, name, qty, default_price, expiry_date, final_image_path, category, int(self.editing_product_id)),
+                        (barcode, name, qty, default_price, expiry_date, final_image_path, category, int(self.is_weighted_checkbox.isChecked()), int(self.editing_product_id)),
                     )
             else:
                 self.db.add_or_update_product(
-                    barcode, name, qty, default_price, expiry_date, image_path=final_image_path, category=category
+                    barcode, name, qty, default_price, expiry_date, image_path=final_image_path,
+                    category=category, is_weighted=self.is_weighted_checkbox.isChecked(),
                 )
 
             QMessageBox.information(self, "نجاح", "تم حفظ الشحنة وتحديث المخزون")
@@ -1027,4 +1047,3 @@ class ExcelInstructionDialog(QDialog):
             )
         except Exception as e:
             QMessageBox.critical(self, "خطأ", f"تعذر إنشاء الملف:\n{str(e)}")
-

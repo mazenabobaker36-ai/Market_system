@@ -11,6 +11,7 @@ SPECPATH = Path(globals().get('SPECPATH', os.path.dirname(os.path.abspath('main.
 datas = [
     (str(SPECPATH / 'assets' / 'invoice_template.html'), 'assets'),
     (str(SPECPATH / 'assets' / 'styles.css'), 'assets'),
+    (str(SPECPATH / 'assets' / 'app_icon.ico'), 'assets'),
 ]
 
 # Include seed database if it exists
@@ -100,6 +101,7 @@ exe = EXE(
     upx=True,
     console=False,
     disable_windowed_traceback=False,
+    icon=str(SPECPATH / 'assets' / 'app_icon.ico'),
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,

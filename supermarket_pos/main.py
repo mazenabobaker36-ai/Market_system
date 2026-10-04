@@ -1,6 +1,7 @@
 import sys
 
 from PyQt5.QtCore import QTimer, Qt
+from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication
 
 from database.db_manager import DBManager
@@ -10,6 +11,7 @@ from ui.login_dialog import LoginDialog
 from ui.main_window import MainWindow
 from ui.theme import apply_bootstrap_theme
 from updater.ui import UpdateDialog
+from utils.paths import APP_DIR
 from utils.store_config import load_store_name
 
 
@@ -18,6 +20,8 @@ CURRENT_VERSION = "1.0.0"
 
 def main():
     app = QApplication(sys.argv)
+    app_icon = QIcon(str(APP_DIR / "assets" / "app_icon.ico"))
+    app.setWindowIcon(app_icon)
     # Arabic is the application’s default language and reading direction.
     app.setLayoutDirection(Qt.RightToLeft)
     apply_bootstrap_theme(app)
@@ -70,6 +74,7 @@ def main():
         guest_mode=guest_mode,
         guest_days_remaining=guest_days_remaining,
     )
+    window.setWindowIcon(app_icon)
     # keep a persistent reference on the QApplication so the window isn't garbage-collected
     app._main_window = window
 

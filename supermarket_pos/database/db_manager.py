@@ -74,6 +74,7 @@ class DBManager:
                     expiry_date TEXT,
                     image_path TEXT,
                     category TEXT DEFAULT 'أخرى',
+                    is_weighted INTEGER DEFAULT NULL,
                     created_at TEXT NOT NULL
                 )
                 """
@@ -87,6 +88,8 @@ class DBManager:
                     cur.execute("ALTER TABLE Products ADD COLUMN image_path TEXT")
                 if "category" not in prod_cols:
                     cur.execute("ALTER TABLE Products ADD COLUMN category TEXT DEFAULT 'أخرى'")
+                if "is_weighted" not in prod_cols:
+                    cur.execute("ALTER TABLE Products ADD COLUMN is_weighted INTEGER DEFAULT NULL")
             except Exception:
                 pass
 
@@ -377,6 +380,7 @@ class DBManager:
         expiry_date: Optional[str] = None,
         image_path: Optional[str] = None,
         category: Optional[str] = None,
+        is_weighted: Optional[bool] = None,
     ) -> int:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         cat_val = (category or "أخرى").strip() or "أخرى"
@@ -390,18 +394,18 @@ class DBManager:
                 cur.execute(
                     """
                     UPDATE Products
-                    SET name = ?, stock_qty = stock_qty + ?, default_price = ?, expiry_date = COALESCE(?, expiry_date), image_path = COALESCE(?, image_path), category = COALESCE(?, category)
+                    SET name = ?, stock_qty = stock_qty + ?, default_price = ?, expiry_date = COALESCE(?, expiry_date), image_path = COALESCE(?, image_path), category = COALESCE(?, category), is_weighted = COALESCE(?, is_weighted)
                     WHERE id = ?
                     """,
-                    (name, qty, default_price, expiry_date, image_path, cat_val, product_id),
+                    (name, qty, default_price, expiry_date, image_path, cat_val, None if is_weighted is None else int(is_weighted), product_id),
                 )
             else:
                 cur.execute(
                     """
-                    INSERT INTO Products (barcode, name, stock_qty, default_price, expiry_date, image_path, category, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO Products (barcode, name, stock_qty, default_price, expiry_date, image_path, category, is_weighted, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (barcode.strip(), name, qty, default_price, expiry_date, image_path, cat_val, now),
+                    (barcode.strip(), name, qty, default_price, expiry_date, image_path, cat_val, None if is_weighted is None else int(is_weighted), now),
                 )
                 product_id = cur.lastrowid
 

@@ -40,19 +40,10 @@ from ui.invoices_admin_tab import InvoicesAdminTab
 from ui.stock_window import StockWindow
 from ui.user_admin_tab import UserAdminTab
 from utils.invoice_pdf import generate_invoice_pdf
+from utils.paths import APP_DIR
+from utils.products import is_weighted_product
 from licensing import LicenseCheckWorker, LicenseLockOverlay, LicenseManager
 from sync import SyncWorker
-
-
-def is_weighted_product(product: dict) -> bool:
-    text = " ".join(
-        str(product.get(key) or "") for key in ("name", "category", "unit")
-    ).lower()
-    return any(term in text for term in (
-        "كيلو", "كجم", "وزن", "جبنة", "جبن", "لحمة", "لحم", "دجاج",
-        "سمك", "توابل", "بهارات", "مكسرات", "kg", "kilo", "cheese",
-        "meat", "chicken", "spice", "nuts",
-    ))
 
 
 class SquareProductCard(QFrame):
@@ -334,6 +325,7 @@ class MainWindow(QMainWindow):
             f"نظام إدارة السوبرماركت — {self.store_name} - "
             f"{current_user['username']} ({role_display})"
         )
+        self.setWindowIcon(QIcon(str(APP_DIR / "assets" / "app_icon.ico")))
         self.setMinimumSize(1024, 680)
 
         # Keyboard shortcuts for Full Screen (F11) and Escape
@@ -1035,21 +1027,13 @@ class MainWindow(QMainWindow):
 
         self.active_category = "الكل"
 
-        # Multi-column Clean Grid Area for Products
-        self.products_scroll = QScrollArea()
-        self.products_scroll.setWidgetResizable(True)
-        self.products_scroll.setFrameShape(QFrame.NoFrame)
-        self.products_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-
-        self.products_container = QWidget()
-        self.products_container.setStyleSheet("background: transparent;")
-        self.products_layout = QGridLayout(self.products_container)
-        self.products_layout.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
-        self.products_layout.setSpacing(12)
-        self.products_layout.setContentsMargins(4, 4, 4, 4)
-        self.products_scroll.setWidget(self.products_container)
-
-        panel_layout.addWidget(self.products_scroll)
+        # Keep fixed-price quick items and kilo products in separate menus.
+        self.product_menu_tabs = QTabWidget()
+        self.products_scroll, self.products_container, self.products_layout = self._create_product_grid()
+        self.weights_scroll, self.weights_container, self.weights_layout = self._create_product_grid()
+        self.product_menu_tabs.addTab(self.products_scroll, "⚡ المنتجات السريعة")
+        self.product_menu_tabs.addTab(self.weights_scroll, "⚖️ الكيلو والأوزان")
+        panel_layout.addWidget(self.product_menu_tabs)
         # The quick-products drawer is opt-in and does not consume POS space by default.
         panel.setVisible(False)
 
@@ -1065,6 +1049,20 @@ class MainWindow(QMainWindow):
         self.load_products_side_panel()
 
         return root
+
+    def _create_product_grid(self):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        grid = QGridLayout(container)
+        grid.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        grid.setSpacing(12)
+        grid.setContentsMargins(4, 4, 4, 4)
+        scroll.setWidget(container)
+        return scroll, container, grid
 
     def _refresh_pos_category_dropdown(self):
         """Load distinct product categories into the POS category dropdown."""
@@ -1178,34 +1176,34 @@ class MainWindow(QMainWindow):
         return pm
 
     def _render_products(self, products: list):
-        """Render product cards in a clean responsive grid layout with explicit 12px spacing."""
-        while self._products_layout.count():
-            it = self._products_layout.takeAt(0)
-            w = it.widget()
-            if w:
-                w.setParent(None)
-                w.deleteLater()
+        """Render fixed-price and weighted products into their dedicated grids."""
+        groups = (
+            (self._products_layout, self.products_scroll, [p for p in products if not self._is_weighted_product(p)]),
+            (self.weights_layout, self.weights_scroll, [p for p in products if self._is_weighted_product(p)]),
+        )
+        for grid, scroll, group_products in groups:
+            while grid.count():
+                item = grid.takeAt(0)
+                widget = item.widget()
+                if widget:
+                    widget.setParent(None)
+                    widget.deleteLater()
 
-        if not products:
-            empty_box = QFrame()
-            empty_box.setStyleSheet("background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 24px;")
-            el = QVBoxLayout(empty_box)
-            empty_lbl = QLabel("لا توجد منتجات مطابقة لهذا التصنيف أو البحث 🔍")
-            empty_lbl.setStyleSheet("color: #64748b; font-size: 14px; font-weight: 700;")
-            empty_lbl.setAlignment(Qt.AlignCenter)
-            el.addWidget(empty_lbl)
-            self._products_layout.addWidget(empty_box, 0, 0, 1, 2)
-            return
+            if not group_products:
+                empty = QLabel("لا توجد منتجات في هذه القائمة")
+                empty.setAlignment(Qt.AlignCenter)
+                empty.setStyleSheet("color: #64748b; padding: 24px; font-weight: 600;")
+                grid.addWidget(empty, 0, 0, 1, 2)
+                continue
 
-        viewport_w = self.products_scroll.viewport().width() if hasattr(self, "products_scroll") else 380
-        # Calculate columns adaptively: Card min-width ~155px + 12px spacing
-        cols = max(2, min(4, int((viewport_w - 8) / 175))) if viewport_w > 200 else 2
-
-        for idx, p in enumerate(products):
-            row = idx // cols
-            col = idx % cols
-            card = SquareProductCard(p, on_click_callback=self._select_product)
-            self._products_layout.addWidget(card, row, col)
+            viewport_w = scroll.viewport().width()
+            cols = max(2, min(4, int((viewport_w - 8) / 175))) if viewport_w > 200 else 2
+            for idx, product in enumerate(group_products):
+                grid.addWidget(
+                    SquareProductCard(product, on_click_callback=self._select_product),
+                    idx // cols,
+                    idx % cols,
+                )
 
     def _filter_products_side(self, text: str = "", category: Optional[str] = None):
         """Filter product side panel items by active category tab and search query."""
@@ -2213,16 +2211,22 @@ class MainWindow(QMainWindow):
 
             printer.setDocName(doc_name)
             printer.setFullPage(True)
-            # Set 80mm thermal receipt dimensions with zero margins
-            printer.setPaperSize(QSizeF(80, 297), QPrinter.Millimeter)
+            # Set the paper width first so the receipt can be measured at its
+            # actual thermal-print width before choosing a custom page length.
+            printer.setPaperSize(QSizeF(80, 100), QPrinter.Millimeter)
             printer.setPageMargins(0, 0, 0, 0, QPrinter.Millimeter)
 
             doc = QTextDocument()
-            # Scale document width to the printable page width
+            doc.setDocumentMargin(0)
+            doc.setHtml(html_content)
             page_width = printer.pageRect(QPrinter.Point).width()
             if page_width > 0:
                 doc.setTextWidth(page_width)
-            doc.setHtml(html_content)
+            content_height = doc.documentLayout().documentSize().height()
+            paper_height_mm = max(25.0, content_height * 25.4 / 72.0 + 3.0)
+            printer.setPaperSize(QSizeF(80, paper_height_mm), QPrinter.Millimeter)
+            printer.setPageMargins(0, 0, 0, 0, QPrinter.Millimeter)
+            doc.setPageSize(QSizeF(page_width, content_height))
             doc.print_(printer)
         except Exception as pe:
             print(f"Receipt printing notice: {pe}")
