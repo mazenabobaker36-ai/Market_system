@@ -32,6 +32,10 @@ from PyQt5.QtWidgets import (
     QDialog,
     QSpinBox,
     QTabWidget,
+    QMenu,
+    QAction,
+    QActionGroup,
+    QApplication,
 )
 
 from ui.categories_tab import CategoriesTab
@@ -42,7 +46,8 @@ from ui.user_admin_tab import UserAdminTab
 from utils.invoice_pdf import generate_invoice_pdf
 from utils.paths import APP_DIR
 from utils.products import is_weighted_product
-from utils import icons
+from utils import i18n, icons, settings
+from ui import theme
 
 
 class SquareProductCard(QFrame):
@@ -302,6 +307,7 @@ class MainWindow(QMainWindow):
         self.user_role = role_map.get(raw_role, raw_role)
         self.nav_buttons = {}
         self.sidebar_collapsed = False
+        self._icon_specs = []
 
         role_display_map = {
             "owner": "المالك",
@@ -422,7 +428,7 @@ class MainWindow(QMainWindow):
         self.brand_logo.setObjectName("brandLogo")
         self.brand_logo.setFixedSize(40, 40)
         self.brand_logo.setAlignment(Qt.AlignCenter)
-        self.brand_logo.setPixmap(icons.pixmap("cart", "#FFFFFF", 22))
+        self._icon(self.brand_logo, "cart", "on_primary", 22, kind="pixmap")
 
         brand_text = QVBoxLayout()
         brand_text.setSpacing(0)
@@ -435,8 +441,7 @@ class MainWindow(QMainWindow):
 
         self.toggle_btn = QToolButton()
         self.toggle_btn.setObjectName("sidebarToggleBtn")
-        self.toggle_btn.setIcon(icons.icon("menu", "#64748B", 18))
-        self.toggle_btn.setIconSize(icons.icon_size(18))
+        self._icon(self.toggle_btn, "menu", "muted", 18)
         self.toggle_btn.setToolTip("طي / توسيع القائمة")
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
@@ -451,6 +456,15 @@ class MainWindow(QMainWindow):
         sidebar_layout.addLayout(self.menu_container)
         sidebar_layout.addStretch()
 
+        self.settings_btn = QPushButton("الإعدادات")
+        self.settings_btn.setObjectName("navMenuBtn")
+        self.settings_btn.setCursor(Qt.PointingHandCursor)
+        self.settings_btn.setToolTip("المظهر واللغة")
+        self._icon(self.settings_btn, "settings", "muted", 20)
+        self.settings_btn.clicked.connect(self._open_settings_menu)
+        sidebar_layout.addWidget(self.settings_btn)
+        sidebar_layout.addSpacing(8)
+
         role_display = {"owner": "المالك", "admin": "المدير", "saler": "البائع"}.get(
             self.user_role, self.current_user.get("role", "-")
         )
@@ -463,7 +477,7 @@ class MainWindow(QMainWindow):
         avatar.setObjectName("profileAvatar")
         avatar.setFixedSize(36, 36)
         avatar.setAlignment(Qt.AlignCenter)
-        avatar.setPixmap(icons.pixmap("user", "#2563EB", 18))
+        self._icon(avatar, "user", "primary", 18, kind="pixmap")
         profile_text = QVBoxLayout()
         profile_text.setSpacing(0)
         name_lbl = QLabel(self.current_user.get("username", "-"))
@@ -471,7 +485,7 @@ class MainWindow(QMainWindow):
         role_lbl = QLabel(role_display)
         role_lbl.setObjectName("profileRole")
         for lbl in (name_lbl, role_lbl):
-            lbl.setAlignment(Qt.AlignAbsolute | Qt.AlignRight | Qt.AlignVCenter)
+            lbl.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
             profile_text.addWidget(lbl)
         profile_layout.addWidget(avatar)
         profile_layout.addLayout(profile_text, 1)
@@ -480,8 +494,7 @@ class MainWindow(QMainWindow):
 
         self.logout_btn = QPushButton("تسجيل الخروج")
         self.logout_btn.setProperty("variant", "ghost")
-        self.logout_btn.setIcon(icons.icon("logout", "#DC2626", 18))
-        self.logout_btn.setIconSize(icons.icon_size(18))
+        self._icon(self.logout_btn, "logout", "danger", 18)
         self.logout_btn.clicked.connect(self.handle_logout)
         sidebar_layout.addWidget(self.logout_btn)
 
@@ -495,6 +508,67 @@ class MainWindow(QMainWindow):
 
         main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.content, 1)
+
+    # ------------------------------------------------------------------
+    # Themed icons, theme & language switching
+    # ------------------------------------------------------------------
+    def _icon(self, target, name, role="text", size=20, kind="icon", active_role=None):
+        """Set an icon coloured from the current theme and remember it for theme changes."""
+        spec = (target, name, role, size, kind, active_role)
+        self._icon_specs.append(spec)
+        self._render_icon(spec)
+
+    @staticmethod
+    def _render_icon(spec):
+        target, name, role, size, kind, active_role = spec
+        colour = theme.color(role)
+        try:
+            if kind == "pixmap":
+                target.setPixmap(icons.pixmap(name, colour, size))
+            elif kind == "action":
+                target.setIcon(icons.icon(name, colour, size))
+            else:
+                active = theme.color(active_role) if active_role else None
+                target.setIcon(icons.icon(name, colour, size, active_color=active))
+                target.setIconSize(icons.icon_size(size))
+        except RuntimeError:
+            pass  # widget already deleted
+
+    def _refresh_icons(self):
+        for spec in self._icon_specs:
+            self._render_icon(spec)
+
+    def _open_settings_menu(self):
+        en = i18n.is_en()
+        menu = QMenu(self)
+        theme_menu = menu.addMenu("Theme" if en else "المظهر")
+        theme_group = QActionGroup(menu)
+        for key, meta in theme.THEMES.items():
+            act = QAction(meta["label_en"] if en else meta["label_ar"], theme_menu, checkable=True)
+            act.setChecked(key == theme.current_theme())
+            act.triggered.connect(lambda _=False, k=key: self._apply_theme(k))
+            theme_group.addAction(act)
+            theme_menu.addAction(act)
+        lang_menu = menu.addMenu("Language" if en else "اللغة")
+        lang_group = QActionGroup(menu)
+        for key, label in i18n.LANGUAGES.items():
+            act = QAction(label, lang_menu, checkable=True)
+            act.setChecked(key == i18n.language())
+            act.triggered.connect(lambda _=False, k=key: self._apply_language(k))
+            lang_group.addAction(act)
+            lang_menu.addAction(act)
+        menu.exec_(self.settings_btn.mapToGlobal(self.settings_btn.rect().topLeft()))
+
+    def _apply_theme(self, name):
+        settings.set_value("theme", name)
+        theme.apply_theme(QApplication.instance(), name)
+        self._refresh_icons()
+
+    def _apply_language(self, lang):
+        i18n.set_language(QApplication.instance(), lang)
+        theme.apply_theme(QApplication.instance(), theme.current_theme())
+        if hasattr(self, "pos_clock_label"):
+            self._update_pos_clock()
 
     _NAV_ICONS = {
         "pos": "cart",
@@ -514,8 +588,7 @@ class MainWindow(QMainWindow):
         btn.setCheckable(True)
         btn.setObjectName("navMenuBtn")
         btn.setCursor(Qt.PointingHandCursor)
-        btn.setIcon(icons.icon(self._NAV_ICONS.get(key, "grid"), "#64748B", 20, active_color="#2563EB"))
-        btn.setIconSize(icons.icon_size(20))
+        self._icon(btn, self._NAV_ICONS.get(key, "grid"), "muted", 20, active_role="primary")
         btn.clicked.connect(lambda: self.switch_page(key))
 
         self.menu_container.addWidget(btn)
@@ -579,6 +652,7 @@ class MainWindow(QMainWindow):
         self.brand_logo.setVisible(not self.sidebar_collapsed)
         self.profile_badge.setVisible(not self.sidebar_collapsed)
         self.logout_btn.setText("" if self.sidebar_collapsed else "تسجيل الخروج")
+        self.settings_btn.setText("" if self.sidebar_collapsed else "الإعدادات")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -757,6 +831,13 @@ class MainWindow(QMainWindow):
                 self.nav_buttons["users"]["button"].setVisible(True)
                 self.nav_buttons["users"]["button"].setEnabled(True)
 
+        # Landing page: cashiers start on the sale screen, managers on the dashboard.
+        landing = "pos" if self.user_role in {"saler", "seller", "بائع"} else "dashboard"
+        try:
+            self.switch_page(landing)
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------
     # Logout Handler
     # ------------------------------------------------------------------
@@ -815,7 +896,6 @@ class MainWindow(QMainWindow):
         """
         root = QWidget()
         root.setObjectName("clear")
-        root.setLayoutDirection(Qt.RightToLeft)
         root_layout = QHBoxLayout(root)
         root_layout.setContentsMargins(8, 8, 8, 8)
         root_layout.setSpacing(16)
@@ -844,15 +924,13 @@ class MainWindow(QMainWindow):
 
         self.quick_products_btn = QPushButton("المنتجات السريعة")
         self.quick_products_btn.setProperty("variant", "ghost")
-        self.quick_products_btn.setIcon(icons.icon("grid", "#0F172A", 18))
-        self.quick_products_btn.setIconSize(icons.icon_size(18))
+        self._icon(self.quick_products_btn, "grid", "text", 18)
         self.quick_products_btn.clicked.connect(self._toggle_quick_products_panel)
 
         self.fullscreen_btn = QPushButton("ملء الشاشة")
         self.fullscreen_btn.setObjectName("fullscreenToggleBtn")
         self.fullscreen_btn.setProperty("variant", "ghost")
-        self.fullscreen_btn.setIcon(icons.icon("maximize", "#0F172A", 18))
-        self.fullscreen_btn.setIconSize(icons.icon_size(18))
+        self._icon(self.fullscreen_btn, "maximize", "text", 18)
         self.fullscreen_btn.setToolTip("تفعيل وضع ملء الشاشة (F11)")
         self.fullscreen_btn.clicked.connect(self.toggle_full_screen)
 
@@ -872,7 +950,8 @@ class MainWindow(QMainWindow):
         self.barcode_input = QLineEdit()
         self.barcode_input.setObjectName("barcodeInput")
         self.barcode_input.setPlaceholderText("امسح الباركود أو اكتبه…")
-        self.barcode_input.addAction(icons.icon("scan", "#2563EB", 22), QLineEdit.LeadingPosition)
+        scan_action = self.barcode_input.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self._icon(scan_action, "scan", "primary", 22, kind="action")
         self.barcode_input.returnPressed.connect(self.on_scan_barcode)
         self.barcode_input.textChanged.connect(self._schedule_barcode_scan)
         self.barcode_scan_timer.timeout.connect(self.on_scan_barcode)
@@ -960,7 +1039,7 @@ class MainWindow(QMainWindow):
         cart_header.setContentsMargins(20, 14, 20, 14)
         cart_header.setSpacing(10)
         cart_icon = QLabel()
-        cart_icon.setPixmap(icons.pixmap("cart", "#0F172A", 22))
+        self._icon(cart_icon, "cart", "text", 22, kind="pixmap")
         cart_title = QLabel("السلة")
         cart_title.setObjectName("cartTitle")
         self.cart_count_badge = QLabel("0 أصناف")
@@ -969,8 +1048,7 @@ class MainWindow(QMainWindow):
 
         self.remove_cart_item_btn = QPushButton("حذف المحدد")
         self.remove_cart_item_btn.setProperty("variant", "danger-soft")
-        self.remove_cart_item_btn.setIcon(icons.icon("trash", "#DC2626", 16))
-        self.remove_cart_item_btn.setIconSize(icons.icon_size(16))
+        self._icon(self.remove_cart_item_btn, "trash", "danger", 16)
         self.remove_cart_item_btn.setToolTip("حذف عنصر واحد من السلة")
         self.remove_cart_item_btn.clicked.connect(self.remove_selected_cart_item)
 
@@ -1070,7 +1148,7 @@ class MainWindow(QMainWindow):
         self.final_total_spin.setObjectName("grandTotalSpin")
         self.final_price_input = self.final_total_spin  # alias
         self.final_total_spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
-        self.final_total_spin.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.final_total_spin.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         self.final_total_spin.setPrefix("")
         self.final_total_spin.setSuffix(" ج.م")
         self.final_total_spin.setDecimals(2)
@@ -1093,7 +1171,7 @@ class MainWindow(QMainWindow):
         toggle_layout = QHBoxLayout(toggle_row)
         toggle_layout.setContentsMargins(14, 10, 14, 10)
         toggle_icon = QLabel()
-        toggle_icon.setPixmap(icons.pixmap("printer", "#64748B", 18))
+        self._icon(toggle_icon, "printer", "muted", 18, kind="pixmap")
         self.receipt_toggle = QCheckBox("طباعة الإيصال تلقائياً")
         self.receipt_toggle.setChecked(True)
         self.receipt_toggle.setObjectName("receiptModeToggle")
@@ -1124,7 +1202,6 @@ class MainWindow(QMainWindow):
         # Product side panel (right) with Full Arabic Localization (RTL)
         panel = QFrame()
         panel.setObjectName("posCard")
-        panel.setLayoutDirection(Qt.RightToLeft)
         panel.setFixedWidth(372)
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(16, 16, 16, 16)
@@ -1175,6 +1252,9 @@ class MainWindow(QMainWindow):
         months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو",
                   "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
         now = datetime.now()
+        if i18n.is_en():
+            self.pos_clock_label.setText(now.strftime("%A %d %B %Y  •  %I:%M %p"))
+            return
         hour = now.hour % 12 or 12
         period = "ص" if now.hour < 12 else "م"
         self.pos_clock_label.setText(
@@ -1493,7 +1573,6 @@ class MainWindow(QMainWindow):
         self._hide_quick_products_panel()
         dlg = QDialog(self)
         dlg.setWindowTitle(f"إضافة منتج للسلة - {product.get('name', '')}")
-        dlg.setLayoutDirection(Qt.RightToLeft)
         dlg.setModal(True)
         dlg.setMinimumWidth(460)
 
@@ -1681,17 +1760,14 @@ class MainWindow(QMainWindow):
     def _build_customer_tab(self):
         # Tabbed container: Customers and Suppliers
         root = QWidget()
-        root.setLayoutDirection(Qt.RightToLeft)
         layout = QVBoxLayout(root)
         layout.setContentsMargins(6,6,6,6)
         layout.setSpacing(8)
 
         tabs = QTabWidget()
-        tabs.setLayoutDirection(Qt.RightToLeft)
 
         # --- Customers Tab ---
         cust_tab = QWidget()
-        cust_tab.setLayoutDirection(Qt.RightToLeft)
         cl = QVBoxLayout(cust_tab)
         cl.setSpacing(8)
 
@@ -1715,7 +1791,6 @@ class MainWindow(QMainWindow):
 
         # Customer form
         self.customer_form_box = QGroupBox("نموذج العميل")
-        self.customer_form_box.setLayoutDirection(Qt.RightToLeft)
         form = QFormLayout(self.customer_form_box)
         self.customer_name_input = QLineEdit()
         self.customer_phone_input = QLineEdit()
@@ -1758,7 +1833,6 @@ class MainWindow(QMainWindow):
 
         # --- Suppliers Tab ---
         sup_tab = QWidget()
-        sup_tab.setLayoutDirection(Qt.RightToLeft)
         sl = QVBoxLayout(sup_tab)
         sl.setSpacing(8)
 
@@ -1782,7 +1856,6 @@ class MainWindow(QMainWindow):
 
         # Supplier form
         self.supplier_form_box = QGroupBox("نموذج المورد")
-        self.supplier_form_box.setLayoutDirection(Qt.RightToLeft)
         sform = QFormLayout(self.supplier_form_box)
         self.supplier_company_input = QLineEdit()
         self.supplier_contact_input = QLineEdit()
@@ -1838,7 +1911,6 @@ class MainWindow(QMainWindow):
     def _build_reports_tab(self):
         # Convert the long reports page into a 3-tab interface for clarity
         tabs = QTabWidget()
-        tabs.setLayoutDirection(Qt.RightToLeft)
 
         # ----------------------- Tab 1: Expiry & Low Stock -----------------------
         tab1 = QWidget()
@@ -1963,7 +2035,6 @@ class MainWindow(QMainWindow):
 
         # container
         container = QWidget()
-        container.setLayoutDirection(Qt.RightToLeft)
         outer = QVBoxLayout(container)
         outer.setContentsMargins(12, 12, 12, 12)
         outer.addWidget(tabs)
@@ -1972,7 +2043,6 @@ class MainWindow(QMainWindow):
     def _summary_card(self, title: str, widget: QWidget):
         """Create a small summary card with title and a content widget."""
         box = QGroupBox()
-        box.setLayoutDirection(Qt.RightToLeft)
         layout = QVBoxLayout(box)
         t = QLabel(title)
         t.setObjectName("smallCardTitle")

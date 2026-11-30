@@ -8,6 +8,7 @@ from database.db_manager import DBManager
 from ui.login_dialog import LoginDialog
 from ui.main_window import MainWindow
 from ui.theme import apply_bootstrap_theme
+from utils import i18n
 from utils.paths import APP_DIR
 from utils.store_config import load_store_name
 
@@ -17,8 +18,8 @@ def main():
     app = QApplication(sys.argv)
     app_icon = QIcon(str(APP_DIR / "assets" / "app_icon.ico"))
     app.setWindowIcon(app_icon)
-    # Arabic is the application’s default language and reading direction.
-    app.setLayoutDirection(Qt.RightToLeft)
+    # Arabic is the default language; English (left-to-right) can be chosen in Settings.
+    i18n.init(app)
     apply_bootstrap_theme(app)
 
     db = DBManager()

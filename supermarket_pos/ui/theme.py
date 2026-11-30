@@ -1,6 +1,9 @@
 from PyQt5.QtGui import QFont, QFontDatabase
-from PyQt5.QtWidgets import QApplication
+import re
 
+from PyQt5.QtWidgets import QApplication, QWidget
+
+from utils import settings
 from utils.paths import APP_DIR
 
 
@@ -1048,10 +1051,125 @@ def _load_bundled_fonts() -> str:
     return family
 
 
+# ----------------------------------------------------------------------------
+# Themes
+# ----------------------------------------------------------------------------
+# The stylesheet above is written in the default "blue" palette. Every other theme
+# is produced by remapping those hex values, so one stylesheet serves all themes.
+# The same remap is applied to inline widget stylesheets (see _install_inline_hook),
+# which keeps older screens consistent without editing each of them.
+
+_BLUE = ["#2563eb", "#1d4ed8", "#1e40af", "#eff6ff", "#eef4ff", "#dbeafe", "#bfdbfe", "#93c5fd"]
+_ACCENTS = {
+    "blue": _BLUE,
+    "green": ["#16a34a", "#15803d", "#166534", "#f0fdf4", "#ecfdf3", "#dcfce7", "#bbf7d0", "#86efac"],
+    "teal": ["#0d9488", "#0f766e", "#115e59", "#f0fdfa", "#effcf9", "#ccfbf1", "#99f6e4", "#5eead4"],
+    "purple": ["#7c3aed", "#6d28d9", "#5b21b6", "#f5f3ff", "#f3f0ff", "#ede9fe", "#ddd6fe", "#c4b5fd"],
+    "orange": ["#ea580c", "#c2410c", "#9a3412", "#fff7ed", "#fff4ec", "#ffedd5", "#fed7aa", "#fdba74"],
+}
+
+# Dark mode: backgrounds/borders and text colors are remapped separately so that
+# white text on a coloured button stays white while white surfaces turn dark.
+_DARK_SURFACES = {
+    "#ffffff": "#1e2533", "#f8fafc": "#252d3d", "#f4f6fa": "#151a24", "#eef2f6": "#151a24",
+    "#f1f5f9": "#2a3344", "#eef1f5": "#2a3344", "#e4e8ef": "#334056", "#e2e8f0": "#334056",
+    "#e6eefc": "#334056", "#cbd5e1": "#475569", "#94a3b8": "#64748b",
+    "#eff6ff": "#1e2a45", "#eef4ff": "#1e2a45", "#dbeafe": "#23345a", "#bfdbfe": "#2c4170",
+    "#fef2f2": "#3a2024", "#fee2e2": "#4a2329", "#fecaca": "#5a2a31", "#fca5a5": "#7f2f38",
+    "#ecfdf5": "#173327", "#ecfdf3": "#173327", "#d1fae5": "#1b3d2d", "#a7f3d0": "#22543d",
+    "#fefce8": "#3a3220", "#fffbeb": "#3a3220", "#fef3c7": "#433a22", "#fde68a": "#5c4a1e",
+    "#fde047": "#6b5a1c", "#e0f2fe": "#17324a", "#bae6fd": "#1e4060", "#cffafe": "#163a40",
+    "#a5f3fc": "#1d4d55", "#d4edda": "#173327", "#f8f9fa": "#252d3d", "#fff": "#1e2533",
+}
+_DARK_TEXT = {
+    "#0f172a": "#e8edf5", "#1e293b": "#e2e8f0", "#334155": "#cbd5e1", "#475569": "#a8b3c5",
+    "#64748b": "#94a3b8", "#94a3b8": "#7c879a", "#1d4ed8": "#93c5fd", "#1e40af": "#93c5fd",
+    "#065f46": "#6ee7b7", "#047857": "#6ee7b7", "#b91c1c": "#fca5a5", "#92400e": "#fcd34d",
+    "#a16207": "#fcd34d", "#b45309": "#fcd34d", "#0369a1": "#7dd3fc", "#0e7490": "#67e8f9",
+    "#000000": "#e8edf5", "#333": "#e2e8f0", "#333333": "#e2e8f0", "#555": "#cbd5e1",
+}
+
+THEMES = {
+    "blue": {"label_ar": "أزرق (افتراضي)", "label_en": "Blue (default)", "accent": "blue", "dark": False},
+    "green": {"label_ar": "أخضر طازج", "label_en": "Fresh green", "accent": "green", "dark": False},
+    "teal": {"label_ar": "فيروزي", "label_en": "Teal", "accent": "teal", "dark": False},
+    "purple": {"label_ar": "بنفسجي", "label_en": "Purple", "accent": "purple", "dark": False},
+    "orange": {"label_ar": "برتقالي", "label_en": "Orange", "accent": "orange", "dark": False},
+    "dark": {"label_ar": "داكن", "label_en": "Dark", "accent": "blue", "dark": True},
+}
+
+_current = {"name": "blue"}
+_HEX = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+_DECL = re.compile(r"([a-zA-Z-]+)(\s*:\s*)([^;{}]*)")
+
+
+def current_theme() -> str:
+    return _current["name"]
+
+
+def _accent_map(name: str) -> dict:
+    target = _ACCENTS[THEMES[name]["accent"]]
+    if THEMES[name]["dark"]:
+        # Keep the accent readable on dark surfaces.
+        return {_BLUE[0]: "#3b82f6", _BLUE[1]: "#2563eb", _BLUE[2]: "#1d4ed8"}
+    return {src: dst for src, dst in zip(_BLUE, target) if src != dst}
+
+
+def remap_colors(qss: str, name: str = None) -> str:
+    """Rewrite a blue-palette stylesheet into the given theme."""
+    name = name or _current["name"]
+    if name == "blue" or not qss or "#" not in qss:
+        return qss
+    accent = _accent_map(name)
+    dark = THEMES[name]["dark"]
+
+    def fix_value(prop: str, value: str) -> str:
+        is_text = prop in ("color", "selection-color")
+
+        def sub(m):
+            h = m.group(0).lower()
+            if h in accent and not (dark and not is_text and h in _DARK_SURFACES):
+                return accent[h]
+            if dark:
+                table = _DARK_TEXT if is_text else _DARK_SURFACES
+                return table.get(h, h)
+            return h
+
+        return _HEX.sub(sub, value)
+
+    return _DECL.sub(lambda m: m.group(1) + m.group(2) + fix_value(m.group(1).lower(), m.group(3)), qss)
+
+
+def color(role: str) -> str:
+    """Palette colour for code that paints (icons etc.)."""
+    name = _current["name"]
+    dark = THEMES[name]["dark"]
+    accent = _ACCENTS[THEMES[name]["accent"]]
+    roles = {
+        "primary": "#3b82f6" if dark else accent[0],
+        "text": "#e8edf5" if dark else "#0f172a",
+        "muted": "#94a3b8" if dark else "#64748b",
+        "danger": "#f87171" if dark else "#dc2626",
+        "on_primary": "#ffffff",
+    }
+    return roles.get(role, roles["text"])
+
+
+def _direction_qss() -> str:
+    """QSS text-align is not mirrored by Qt, so flip it for left-to-right (English)."""
+    from utils import i18n
+
+    if i18n.is_en():
+        return "QPushButton#navMenuBtn { text-align: left; }"
+    return ""
+
+
 def _switch_indicator_qss() -> str:
     """Toggle-switch look for the receipt checkbox (needs absolute image paths)."""
     icons_dir = APP_DIR / "assets" / "ui"
-    on = (icons_dir / "switch_on.svg").as_posix()
+    on = (icons_dir / f"switch_on_{_current['name']}.svg").as_posix()
+    if not (icons_dir / f"switch_on_{_current['name']}.svg").exists():
+        on = (icons_dir / "switch_on.svg").as_posix()
     off = (icons_dir / "switch_off.svg").as_posix()
     return (
         "QCheckBox#receiptModeToggle::indicator { width: 44px; height: 24px; border: none; background: transparent; }"
@@ -1060,10 +1178,47 @@ def _switch_indicator_qss() -> str:
     )
 
 
+_INLINE_PROP = "_themeSourceQss"
+
+
+def _install_inline_hook() -> None:
+    """Route every widget.setStyleSheet() through the theme remap, remembering the source."""
+    if getattr(QWidget, "_theme_hooked", False):
+        return
+    original = QWidget.setStyleSheet
+
+    def themed_set_style_sheet(widget, qss):
+        try:
+            widget.setProperty(_INLINE_PROP, qss)
+        except RuntimeError:
+            pass
+        original(widget, remap_colors(qss))
+
+    QWidget._theme_original_set_style_sheet = original
+    QWidget.setStyleSheet = themed_set_style_sheet
+    QWidget._theme_hooked = True
+
+
+def apply_theme(app: QApplication, name: str) -> None:
+    """Switch the whole running app to another theme."""
+    if name not in THEMES:
+        name = "blue"
+    _current["name"] = name
+    app.setStyleSheet(remap_colors(RETAIL_QSS) + _switch_indicator_qss() + _direction_qss())
+    original = getattr(QWidget, "_theme_original_set_style_sheet", None)
+    if original is None:
+        return
+    for widget in app.allWidgets():
+        src = widget.property(_INLINE_PROP)
+        if src:
+            original(widget, remap_colors(src))
+
+
 def apply_bootstrap_theme(app: QApplication) -> None:
     family = _load_bundled_fonts()
     if family:
         font = QFont(family, 10)
         font.setStyleStrategy(QFont.PreferAntialias)
         app.setFont(font)
-    app.setStyleSheet(RETAIL_QSS + _switch_indicator_qss())
+    _install_inline_hook()
+    apply_theme(app, settings.get("theme") or "blue")

@@ -921,7 +921,6 @@ class ExcelInstructionDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("ℹ️ تعليمات وتنسيق استيراد ملف Excel")
-        self.setLayoutDirection(Qt.RightToLeft)
         self.resize(700, 580)
         self._build_ui()
 

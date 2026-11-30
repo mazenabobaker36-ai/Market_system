@@ -33,7 +33,6 @@ class CategoriesTab(QWidget):
         self.editing_category_id: Optional[int] = None
         self._all_categories = []
 
-        self.setLayoutDirection(Qt.RightToLeft)
         self._build_ui()
         self.refresh_categories()
 

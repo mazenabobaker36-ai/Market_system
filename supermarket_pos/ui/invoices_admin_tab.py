@@ -32,7 +32,6 @@ class RefundDialog(QDialog):
     def __init__(self, invoice, parent=None):
         super().__init__(parent)
         self.setWindowTitle("إرجاع الفاتورة / استرداد")
-        self.setLayoutDirection(Qt.RightToLeft)
         self.setModal(True)
         self.resize(560, 440)
 

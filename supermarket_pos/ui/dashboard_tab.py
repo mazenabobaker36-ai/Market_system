@@ -42,7 +42,6 @@ class DashboardTab(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
 
         body = QWidget()
-        body.setLayoutDirection(Qt.RightToLeft)  # enforce RTL flow
         root = QVBoxLayout(body)
         root.setContentsMargins(16, 16, 16, 16)
         # Increase spacing so bottom cards don't touch the window edge
