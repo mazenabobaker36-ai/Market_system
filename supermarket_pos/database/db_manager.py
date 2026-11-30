@@ -1009,74 +1009,62 @@ class DBManager:
                 "categories_count": categories_count,
             }
 
-    def get_pending_sales(self, limit: int = 50) -> List[Dict[str, Any]]:
-        """Return unsynced invoices with their line items for reliable batch delivery."""
+    def get_daily_sales(self, days: int = 7) -> List[Dict[str, Any]]:
+        """Sales total and invoice count per day for the last ``days`` days (oldest first)."""
+        start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
         with self._connect() as conn:
-            invoices = conn.execute(
+            rows = conn.execute(
                 """
-                SELECT i.id, i.invoice_no, i.created_at, i.total, i.paid,
-                       i.change_amount, i.discount, i.user_id, u.username AS cashier
-                FROM Invoices i
-                LEFT JOIN Users u ON u.id = i.user_id
-                WHERE COALESCE(i.synced, 0) = 0
-                ORDER BY i.id ASC
+                SELECT DATE(created_at) AS day, COALESCE(SUM(total), 0) AS total, COUNT(*) AS orders
+                FROM Invoices
+                WHERE DATE(created_at) >= DATE(?)
+                GROUP BY DATE(created_at)
+                """,
+                (start,),
+            ).fetchall()
+        by_day = {r["day"]: dict(r) for r in rows}
+        out = []
+        for offset in range(days - 1, -1, -1):
+            day = (datetime.now() - timedelta(days=offset)).strftime("%Y-%m-%d")
+            row = by_day.get(day, {})
+            out.append({"day": day, "total": float(row.get("total") or 0), "orders": int(row.get("orders") or 0)})
+        return out
+
+    def get_sales_totals(self, since: str) -> Dict[str, Any]:
+        """Sales total and invoice count from ``since`` (YYYY-MM-DD) until now."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(total), 0) AS total, COUNT(*) AS orders FROM Invoices "
+                "WHERE DATE(created_at) >= DATE(?) AND status != 'Refunded'",
+                (since,),
+            ).fetchone()
+        return {"total": float(row["total"] or 0), "orders": int(row["orders"] or 0)}
+
+    def get_top_products(self, limit: int = 5, days: int = 30) -> List[Dict[str, Any]]:
+        """Best-selling products by revenue over the last ``days`` days."""
+        start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.name AS name, SUM(ii.qty) AS qty, SUM(ii.subtotal) AS revenue
+                FROM Invoice_Items ii
+                JOIN Invoices i ON i.id = ii.invoice_id
+                LEFT JOIN Products p ON p.id = ii.product_id
+                WHERE DATE(i.created_at) >= DATE(?) AND i.status != 'Refunded'
+                GROUP BY ii.product_id
+                ORDER BY revenue DESC
                 LIMIT ?
                 """,
-                (max(1, int(limit)),),
+                (start, limit),
             ).fetchall()
-            result = []
-            for invoice in invoices:
-                sale = dict(invoice)
-                items = conn.execute(
-                    """
-                    SELECT ii.product_id, p.barcode, p.name, ii.qty,
-                           ii.manual_price AS unit_price, ii.subtotal
-                    FROM Invoice_Items ii
-                    JOIN Products p ON p.id = ii.product_id
-                    WHERE ii.invoice_id = ?
-                    ORDER BY ii.id ASC
-                    """,
-                    (invoice["id"],),
-                ).fetchall()
-                sale["items"] = [dict(item) for item in items]
-                result.append(sale)
-            return result
+        return [dict(r) for r in rows]
 
-    def mark_sales_synced(self, invoice_ids: List[int]) -> int:
-        """Mark only the invoices acknowledged by the server as synchronized."""
-        ids = [int(invoice_id) for invoice_id in invoice_ids]
-        if not ids:
-            return 0
-        placeholders = ",".join("?" for _ in ids)
+    def get_inventory_value(self) -> float:
         with self._connect() as conn:
-            cursor = conn.execute(
-                f"UPDATE Invoices SET synced = 1 WHERE id IN ({placeholders})",
-                ids,
-            )
-            return cursor.rowcount
-
-    def get_sync_metrics(self) -> Dict[str, Any]:
-        with self._connect() as conn:
-            today = datetime.now().strftime("%Y-%m-%d")
-            sales = conn.execute(
-                "SELECT COALESCE(SUM(total), 0) AS total FROM Invoices WHERE DATE(created_at) = ?",
-                (today,),
-            ).fetchone()["total"]
-            low_stock = conn.execute(
-                "SELECT COUNT(*) AS count FROM Products WHERE stock_qty > 0 AND stock_qty <= 5"
-            ).fetchone()["count"]
-            session = conn.execute(
-                """
-                SELECT login_at FROM Login_History
-                WHERE status = 'SUCCESS'
-                ORDER BY id DESC LIMIT 1
-                """
+            row = conn.execute(
+                "SELECT COALESCE(SUM(stock_qty * default_price), 0) AS v FROM Products WHERE stock_qty > 0"
             ).fetchone()
-            return {
-                "total_daily_sales": float(sales or 0),
-                "total_low_stock_count": int(low_stock or 0),
-                "last_active_cashier_session": session["login_at"] if session else None,
-            }
+        return float(row["v"] or 0)
 
     def get_login_history(self, limit: int = 100) -> List[Dict[str, Any]]:
         with self._connect() as conn:

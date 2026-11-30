@@ -3,6 +3,7 @@ import json
 from io import BytesIO
 
 import qrcode
+from ui import kit
 from PyQt5.QtCore import QDate, Qt
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
@@ -32,7 +33,6 @@ class RefundDialog(QDialog):
     def __init__(self, invoice, parent=None):
         super().__init__(parent)
         self.setWindowTitle("إرجاع الفاتورة / استرداد")
-        self.setLayoutDirection(Qt.RightToLeft)
         self.setModal(True)
         self.resize(560, 440)
 
@@ -40,7 +40,7 @@ class RefundDialog(QDialog):
         layout.addWidget(QLabel(f"رقم الفاتورة: {invoice.get('invoice_no', '-') }"))
         layout.addWidget(QLabel(f"العميل: {invoice.get('customer_name') or 'عميل مباشر'}"))
         layout.addWidget(QLabel(f"التاريخ: {invoice.get('created_at', '-')}"))
-        layout.addWidget(QLabel(f"الإجمالي القابل للاسترداد: {float(invoice.get('total') or 0):.2f} ج.م"))
+        layout.addWidget(QLabel(f"الإجمالي القابل للاسترداد: {float(invoice.get('total') or 0):.2f} ج.س"))
 
         items_table = QTableWidget(0, 4)
         items_table.setHorizontalHeaderLabels(["المنتج", "الكمية", "سعر الوحدة", "الإجمالي الفرعي"])
@@ -145,8 +145,8 @@ class InvoicesAdminTab(QWidget):
         inv_head.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         inv_head.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         inv_head.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        inv_head.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        inv_head.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        inv_head.setSectionResizeMode(4, QHeaderView.Fixed)
+        inv_head.setSectionResizeMode(5, QHeaderView.Fixed)
         self.invoices_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.invoices_table.setSelectionMode(QTableWidget.SingleSelection)
         self.invoices_table.itemSelectionChanged.connect(self._on_invoice_selected)
@@ -218,37 +218,7 @@ class InvoicesAdminTab(QWidget):
         self.items_table.setColumnWidth(2, 75)
         self.items_table.setColumnWidth(3, 85)
 
-        self.items_table.setStyleSheet(
-            """
-            QTableWidget {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
-                gridline-color: #f1f5f9;
-                font-size: 13px;
-                color: #1e293b;
-            }
-            QHeaderView::section {
-                background-color: #4f46e5;
-                color: #ffffff;
-                padding-top: 10px;
-                padding-bottom: 10px;
-                padding-left: 10px;
-                padding-right: 10px;
-                font-weight: 800;
-                font-size: 12px;
-                border: none;
-            }
-            QTableWidget::item {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                padding-left: 10px;
-                padding-right: 10px;
-                font-size: 13px;
-                border-bottom: 1px solid #f1f5f9;
-            }
-            """
-        )
+
         self.items_table.setMinimumHeight(240)
 
         preview_layout.addWidget(self.qr_label)
@@ -285,11 +255,10 @@ class InvoicesAdminTab(QWidget):
             is_refunded = status in {"Refunded", "مرتجعة", "Partially Refunded", "مرتجعة جزئياً"}
             status_label = QLabel("مرتجعة" if is_refunded else "مكتملة")
             status_label.setAlignment(Qt.AlignCenter)
-            status_label.setStyleSheet(
-                "QLabel { color: #ffffff; background: #dc2626; border-radius: 9px; padding: 3px 8px; font-weight: 700; }"
-                if is_refunded
-                else "QLabel { color: #166534; background: #dcfce7; border-radius: 9px; padding: 3px 8px; font-weight: 700; }"
-            )
+            status_label.setObjectName("pill")
+            status_label.setFixedHeight(22)
+            status_label.setMinimumWidth(status_label.fontMetrics().horizontalAdvance(status_label.text()) + 28)
+            status_label.setProperty("tone", "red" if is_refunded else "success")
 
             # Place items in columns 0..5 mapping to visual layout
             # Column 0: Cashier
@@ -300,18 +269,20 @@ class InvoicesAdminTab(QWidget):
             self.invoices_table.setItem(i, 1, total_item)
             self.invoices_table.setItem(i, 2, datetime_item)
             self.invoices_table.setItem(i, 3, invoice_no_item)
-            self.invoices_table.setCellWidget(i, 4, status_label)
+            self.invoices_table.setCellWidget(i, 4, kit.cell(status_label))
 
-            refund_btn = QPushButton("🔄 استرجاع")
+            refund_btn = QPushButton("استرجاع")
             refund_btn.setProperty("variant", "danger")
             refund_btn.setCursor(Qt.PointingHandCursor)
             refund_btn.clicked.connect(lambda _, invoice_id=row["id"]: self.refund_invoice(invoice_id))
             if is_refunded or self.is_saler:
                 refund_btn.setEnabled(False)
                 refund_btn.setVisible(False)
-            self.invoices_table.setCellWidget(i, 5, refund_btn)
+            self.invoices_table.setCellWidget(i, 5, kit.cell(refund_btn))
 
         self.invoices_table.resizeColumnsToContents()
+        self.invoices_table.setColumnWidth(4, max(self.invoices_table.columnWidth(4), 96))
+        self.invoices_table.setColumnWidth(5, max(self.invoices_table.columnWidth(5), 104))
 
         if rows:
             self.invoices_table.selectRow(0)

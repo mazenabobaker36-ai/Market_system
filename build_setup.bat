@@ -35,7 +35,6 @@ if %ERRORLEVEL% neq 0 (
     pause
     exit /b 1
 )
-pyinstaller --noconfirm --onefile --console --name updater updater\updater.py
 cd ..
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] PyInstaller compilation failed.

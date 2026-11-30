@@ -1,5 +1,7 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QBrush, QColor
+from ui import kit
+from utils import i18n
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -30,21 +32,11 @@ class UserAdminTab(QWidget):
         root.setContentsMargins(14, 14, 14, 14)
         root.setSpacing(10)
 
-        hdr = QHBoxLayout()
-        title = QLabel("User Management")
-        title.setObjectName("pageTitleLabel")
-        sub = QLabel("إدارة حسابات المستخدمين وصلاحياتهم")
-        sub.setObjectName("pageSubtitleLabel")
-        hdr.addWidget(title)
-        hdr.addStretch()
-        root.addLayout(hdr)
-        root.addWidget(sub)
+        root.addLayout(kit.page_header("المستخدمون والصلاحيات", "إدارة حسابات المستخدمين وصلاحياتهم"))
 
         # نموذج إضافة مستخدم
         add_box = QGroupBox("إضافة مستخدم جديد")
-        add_form = QFormLayout(add_box)
-        add_form.setHorizontalSpacing(10)
-        add_form.setVerticalSpacing(6)
+        add_form = kit.FormGrid(add_box, cols=3)
 
         self.new_username = QLineEdit()
         self.new_username.setPlaceholderText("اسم المستخدم أو البريد")
@@ -70,7 +62,10 @@ class UserAdminTab(QWidget):
         add_form.addRow("اسم المستخدم:", self.new_username)
         add_form.addRow("الدور:", self.new_role)
         add_form.addRow("كلمة المرور:", self.new_password)
-        add_form.addRow(self.add_user_btn)
+        add_row = QHBoxLayout()
+        add_row.addStretch()
+        add_row.addWidget(self.add_user_btn)
+        add_form.addRow(add_row)
 
         # جدول المستخدمين
         self.users_table = QTableWidget(0, 5)
@@ -90,9 +85,7 @@ class UserAdminTab(QWidget):
 
         # تعديل مستخدم
         edit_box = QGroupBox("تعديل الحساب المحدد")
-        edit_form = QFormLayout(edit_box)
-        edit_form.setHorizontalSpacing(10)
-        edit_form.setVerticalSpacing(6)
+        edit_form = kit.FormGrid(edit_box, cols=4)
 
         self.edit_user_id = QLabel("-")
         self.edit_username = QLineEdit()
@@ -119,20 +112,26 @@ class UserAdminTab(QWidget):
         self.delete_btn.setProperty("variant", "danger")
         self.delete_btn.clicked.connect(self.delete_user)
 
+        self.edit_user_id.setObjectName("dashStrong")
         edit_form.addRow("المعرف:", self.edit_user_id)
         edit_form.addRow("اسم المستخدم:", self.edit_username)
         edit_form.addRow("الدور:", self.edit_role)
         edit_form.addRow("الحالة:", self.edit_active)
-        edit_form.addRow(self.update_btn)
         edit_form.addRow("إعادة تعيين كلمة المرور:", self.reset_password_input)
-        edit_form.addRow(self.reset_password_btn)
-        edit_form.addRow(self.delete_btn)
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.addWidget(self.update_btn)
+        actions.addWidget(self.reset_password_btn)
+        actions.addStretch()
+        actions.addWidget(self.delete_btn)
+        edit_form.addRow(actions)
 
         self.status_label = QLabel("")
         self.status_label.setProperty("role", "muted")
 
+        self.users_table.setObjectName("usersTable")
         root.addWidget(add_box)
-        root.addWidget(self.users_table)
+        root.addWidget(self.users_table, 1)
         root.addWidget(edit_box)
         root.addWidget(self.status_label)
 
@@ -164,6 +163,8 @@ class UserAdminTab(QWidget):
 
             is_active = row["is_active"]
             status_item = QTableWidgetItem("نشط" if is_active else "موقوف")
+            status_item.setData(Qt.UserRole, bool(is_active))
+            status_item.setText(i18n.tr(status_item.text()))
             status_item.setForeground(QBrush(QColor("#059669" if is_active else "#b91c1c")))
             status_item.setBackground(QBrush(QColor("#d1fae5" if is_active else "#fee2e2")))
             self.users_table.setItem(i, 3, status_item)
@@ -183,7 +184,7 @@ class UserAdminTab(QWidget):
         self.edit_user_id.setText(str(user_id))
         self.edit_username.setText(self.users_table.item(row, 1).text())
         self.edit_role.setCurrentText(self.users_table.item(row, 2).text())
-        self.edit_active.setChecked(self.users_table.item(row, 3).text() == "نشط")
+        self.edit_active.setChecked(bool(self.users_table.item(row, 3).data(Qt.UserRole)))
 
     def add_user(self):
         # Legacy/placeholder method retained for compatibility but disabled.
