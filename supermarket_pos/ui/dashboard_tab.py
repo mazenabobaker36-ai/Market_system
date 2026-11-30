@@ -1,18 +1,57 @@
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor
+"""Admin dashboard, laid out like the FreshMart POS dashboard.
+
+Header with date and quick buttons, a grid of metric cards, a weekly sales chart next
+to the stock status, recent invoices next to the best sellers, then recent activity
+next to quick actions. Attribute names used by MainWindow for navigation are kept.
+"""
+from datetime import datetime, timedelta
+
+from PyQt5.QtCore import QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath
 from PyQt5.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
-    QBoxLayout,
 )
+
+from ui import theme
+from utils import i18n, icons
+
+CURRENCY = "ج.م"
+
+_DAYS_AR = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+_DAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+_MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو",
+              "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+
+# Accent colours for the metric cards (FreshMart chart palette).
+_ACCENT = {
+    "green": (34, 197, 94),
+    "blue": (59, 130, 246),
+    "orange": (245, 158, 11),
+    "purple": (139, 92, 246),
+    "cyan": (6, 182, 212),
+    "lime": (132, 204, 22),
+    "red": (239, 68, 68),
+}
+
+
+def money(value) -> str:
+    unit = "EGP" if i18n.is_en() else CURRENCY
+    try:
+        return f"{float(value):,.2f} {unit}"
+    except (TypeError, ValueError):
+        return f"0.00 {unit}"
 
 
 class ClickableStatCard(QFrame):
@@ -22,6 +61,80 @@ class ClickableStatCard(QFrame):
         if event.button() == Qt.LeftButton:
             self.clicked.emit()
         super().mousePressEvent(event)
+
+
+class SalesBarChart(QWidget):
+    """Seven-day sales bars, painted with the current theme's primary colour."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._data = []
+        self.setMinimumHeight(220)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_data(self, rows):
+        self._data = rows or []
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        rect = self.rect().adjusted(8, 12, -8, -28)
+        muted = QColor(theme.color("muted"))
+        primary = QColor(theme.color("primary"))
+        grid = QColor(muted)
+        grid.setAlpha(45)
+
+        values = [float(r.get("total") or 0) for r in self._data]
+        top = max(values) if values and max(values) > 0 else 1.0
+
+        # Horizontal guide lines
+        p.setPen(grid)
+        for i in range(4):
+            y = rect.top() + rect.height() * i / 3
+            p.drawLine(int(rect.left()), int(y), int(rect.right()), int(y))
+
+        if not self._data:
+            p.end()
+            return
+
+        n = len(self._data)
+        slot = rect.width() / n
+        bar_w = min(42.0, slot * 0.55)
+        rtl = self.layoutDirection() == Qt.RightToLeft
+        label_font = QFont(self.font())
+        label_font.setPointSizeF(max(7.5, self.font().pointSizeF() - 1.5))
+        value_font = QFont(label_font)
+        value_font.setBold(True)
+
+        for i, row in enumerate(self._data):
+            idx = n - 1 - i if rtl else i
+            cx = rect.left() + slot * idx + slot / 2
+            h = (values[i] / top) * (rect.height() - 18) if top else 0
+            bar = QRectF(cx - bar_w / 2, rect.bottom() - h, bar_w, max(h, 2))
+            colour = QColor(primary)
+            if i != n - 1:
+                colour.setAlpha(150)
+            path = QPainterPath()
+            path.addRoundedRect(bar, 6, 6)
+            p.fillPath(path, colour)
+
+            if values[i] > 0:
+                p.setFont(value_font)
+                p.setPen(QColor(theme.color("text")))
+                p.drawText(QRectF(cx - slot / 2, bar.top() - 18, slot, 16), Qt.AlignCenter, f"{values[i]:,.0f}")
+
+            try:
+                day = datetime.strptime(row.get("day", ""), "%Y-%m-%d")
+                name = (_DAYS_EN if i18n.is_en() else _DAYS_AR)[day.weekday()]
+            except ValueError:
+                name = ""
+            if i == n - 1:
+                name = "Today" if i18n.is_en() else "اليوم"
+            p.setFont(label_font)
+            p.setPen(muted)
+            p.drawText(QRectF(cx - slot / 2, rect.bottom() + 6, slot, 18), Qt.AlignCenter, name)
+        p.end()
 
 
 class DashboardTab(QWidget):
@@ -36,252 +149,182 @@ class DashboardTab(QWidget):
     # Build
     # ------------------------------------------------------------------
     def _build_ui(self):
-        # Make the whole dashboard scrollable and RTL
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
 
         body = QWidget()
+        body.setObjectName("dashboardBody")
         root = QVBoxLayout(body)
-        root.setContentsMargins(16, 16, 16, 16)
-        # Increase spacing so bottom cards don't touch the window edge
-        root.setSpacing(18)
+        root.setContentsMargins(4, 4, 4, 16)
+        root.setSpacing(16)
 
-        # Page header (Arabic)
-        welcome_row = QHBoxLayout()
-        self.store_header_label = QLabel(f"لوحة التحكم — {self.store_name}")
-        welcome_lbl = self.store_header_label
-        welcome_lbl.setObjectName("pageTitleLabel")
+        # ---- Header
+        header = QHBoxLayout()
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        self.store_header_label = QLabel("لوحة التحكم")
+        self.store_header_label.setObjectName("dashTitle")
+        self.date_label = QLabel()
+        self.date_label.setObjectName("dashSubtitle")
+        title_col.addWidget(self.store_header_label)
+        title_col.addWidget(self.date_label)
+        header.addLayout(title_col)
+        header.addStretch()
+
         refresh_btn = QPushButton("تحديث")
-        refresh_btn.setProperty("variant", "outline")
+        refresh_btn.setProperty("variant", "ghost")
+        refresh_btn.setIcon(icons.icon("refresh", "#64748b", 16))
         refresh_btn.clicked.connect(self.refresh)
-        welcome_row.addWidget(welcome_lbl)
-        welcome_row.addStretch()
-        welcome_row.addWidget(refresh_btn)
-        root.addLayout(welcome_row)
-
-        # ── Top stat cards ──────────────────────────────
-        top_grid = QGridLayout()
-        top_grid.setHorizontalSpacing(12)
-        top_grid.setVerticalSpacing(0)
-
-        c1, self.products_value = self._stat_card(
-            "📦", "إجمالي المنتجات", "0", "عرض المخزون ←", "products"
-        )
-        c1.setCursor(Qt.PointingHandCursor)
-        # expose total products stat card so MainWindow can wire navigation
-        self.card_total_products = c1
-
-        c2, self.sales_value = self._stat_card(
-            "💵", "مبيعات اليوم", "0.00 $", "فاتورة", "sales"
-        )
-        c3, self.low_stock_value = self._stat_card(
-            "⚠️", "تنبيه نقص المخزون", "0", "يحتاج إعادة طلب", "low_stock"
-        )
-        c4, self.invoices_value = self._stat_card(
-            "🗑", "المنتجات المنتهية / النفاد", "0", "مطلوب إجراء", "out_of_stock"
-        )
-        self.card_low_stock = c3
-        self.card_out_of_stock = c4
-        c3.setObjectName("lowStockAlertCard")
-        c4.setObjectName("expiredStockAlertCard")
-        for alert_card in (self.card_low_stock, self.card_out_of_stock):
-            alert_card.setCursor(Qt.PointingHandCursor)
-            alert_card.setToolTip("اضغط لعرض المنتجات التي تحتاج إلى إجراء")
-            alert_card.setMinimumHeight(132)
-            alert_card.setMinimumWidth(150)
-
-        # Improve contrast and readability for stat cards
-        try:
-            c1.setStyleSheet(
-                'QFrame { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; } '
-                'QFrame:hover { background: #f8fafc; border: 1.5px solid #3b82f6; } '
-                'QLabel { color: #1e293b; } QLabel#statValueLabel { color: #1e293b; }'
-            )
-        except Exception:
-            pass
-        try:
-            c2.setStyleSheet('QFrame { background: #ffffff; border-radius: 12px; } QLabel { color: #1e293b; } QLabel#statValueLabel { color: #1e293b; }')
-        except Exception:
-            pass
-        c3.setStyleSheet(
-            "QFrame#lowStockAlertCard { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 12px; }"
-            "QFrame#lowStockAlertCard:hover { background: #fef3c7; border: 2px solid #f59e0b; }"
-            "QFrame#lowStockAlertCard QLabel { color: #78350f; background: transparent; }"
-            "QFrame#lowStockAlertCard QLabel#statValueLabel { color: #b45309; font-size: 26px; font-weight: 900; }"
-            "QFrame#lowStockAlertCard QLabel#statSubLabel { color: #92400e; }"
-        )
-        c4.setStyleSheet(
-            "QFrame#expiredStockAlertCard { background: #fff1f2; border: 1px solid #fda4af; border-radius: 12px; }"
-            "QFrame#expiredStockAlertCard:hover { background: #ffe4e6; border: 2px solid #f43f5e; }"
-            "QFrame#expiredStockAlertCard QLabel { color: #881337; background: transparent; }"
-            "QFrame#expiredStockAlertCard QLabel#statValueLabel { color: #be123c; font-size: 26px; font-weight: 900; }"
-            "QFrame#expiredStockAlertCard QLabel#statSubLabel { color: #9f1239; }"
-        )
-
-        top_grid.addWidget(c1, 0, 0)
-        top_grid.addWidget(c2, 0, 1)
-        top_grid.addWidget(c3, 0, 2)
-        top_grid.addWidget(c4, 0, 3)
-        for col in range(4):
-            top_grid.setColumnStretch(col, 1)
-        root.addLayout(top_grid)
-
-        # ── Middle row: 3 columns ────────────────────────
-        mid_row = QHBoxLayout()
-        mid_row.setSpacing(12)
-
-        # Col 1: Recent Sales table
-        sales_card = QFrame()
-        sales_card.setObjectName("pageCard")
-        sl = QVBoxLayout(sales_card)
-        sl.setContentsMargins(14, 12, 14, 12)
-        sl.setSpacing(8)
-
-        sr_head = QHBoxLayout()
-        sr_lbl = QLabel("أحدث المبيعات")
-        sr_lbl.setObjectName("sectionTitleLabel")
-
-        # View all sales button + new sale
-        self.view_sales_btn = QPushButton("عرض الكل")
-        self.view_sales_btn.setProperty("variant", "outline")
-        self.new_sale_btn = QPushButton("+ عملية بيع جديدة")
+        self.new_sale_btn = QPushButton("عملية بيع جديدة")
         self.new_sale_btn.setProperty("variant", "primary")
+        self.new_sale_btn.setIcon(icons.icon("cart", "#ffffff", 16))
+        header.addWidget(refresh_btn)
+        header.addWidget(self.new_sale_btn)
+        root.addLayout(header)
 
-        sr_head.addWidget(sr_lbl)
-        sr_head.addStretch()
-        sr_head.addWidget(self.view_sales_btn)
-        sr_head.addWidget(self.new_sale_btn)
+        # ---- Metric cards
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(14)
+        c_sales, self.sales_value, self.sales_sub = self._metric("مبيعات اليوم", "trending_up", "green")
+        c_orders, self.orders_value, self.orders_sub = self._metric("فواتير اليوم", "bag", "blue")
+        c_month, self.month_value, self.month_sub = self._metric("مبيعات الشهر", "chart", "purple")
+        c_inv, self.inventory_value, self.inventory_sub = self._metric("قيمة المخزون", "package", "cyan")
+        c_products, self.products_value, self.products_sub = self._metric("إجمالي المنتجات", "grid", "lime")
+        c_low, self.low_stock_value, self.low_sub = self._metric("نقص المخزون", "alert", "orange")
+        c_out, self.invoices_value, self.out_sub = self._metric("نفد / منتهي الصلاحية", "x_circle", "red")
+        c_customers, self.customers_value, self.customers_sub = self._metric("العملاء", "users", "blue")
 
-        self.recent_sales_table = QTableWidget(0, 3)
-        self.recent_sales_table.setHorizontalHeaderLabels([
-            "رقم الفاتورة", "العميل", "الإجمالي"
-        ])
-        self.recent_sales_table.verticalHeader().setVisible(False)
-        self.recent_sales_table.horizontalHeader().setStretchLastSection(True)
-        try:
-            self.recent_sales_table.horizontalHeader().setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        except Exception:
-            pass
-        self.recent_sales_table.setShowGrid(False)
-        self.recent_sales_table.setAlternatingRowColors(False)
-        self.recent_sales_table.setMinimumHeight(200)
-        # clearer row spacing for readability
-        try:
-            self.recent_sales_table.verticalHeader().setDefaultSectionSize(40)
-        except Exception:
-            pass
+        self.card_total_products = c_products
+        self.card_low_stock = c_low
+        self.card_out_of_stock = c_out
+        for card in (c_products, c_low, c_out):
+            card.setCursor(Qt.PointingHandCursor)
+            card.setProperty("clickable", True)
+        c_low.setToolTip("اضغط لعرض المنتجات التي تحتاج إلى إجراء")
+        c_out.setToolTip("اضغط لعرض المنتجات التي تحتاج إلى إجراء")
 
-        sl.addLayout(sr_head)
-        sl.addWidget(self.recent_sales_table)
+        for i, card in enumerate((c_sales, c_orders, c_month, c_inv, c_products, c_low, c_out, c_customers)):
+            grid.addWidget(card, i // 4, i % 4)
+        for col in range(4):
+            grid.setColumnStretch(col, 1)
+        root.addLayout(grid)
 
-        # Col 2: Inventory summary
-        inv_card = QFrame()
-        inv_card.setObjectName("pageCard")
-        il = QVBoxLayout(inv_card)
-        il.setContentsMargins(14, 12, 14, 12)
-        il.setSpacing(8)
+        # ---- Weekly sales + stock status
+        row2 = QHBoxLayout()
+        row2.setSpacing(14)
+        chart_card, chart_body = self._card("مبيعات الأسبوع", "إجمالي المبيعات لآخر 7 أيام")
+        self.sales_chart = SalesBarChart()
+        chart_body.addWidget(self.sales_chart)
 
-        inv_title = QLabel("توزيع المخزون")
-        inv_title.setObjectName("sectionTitleLabel")
-
+        stock_card, stock_body = self._card("حالة المخزون", "عدد المنتجات حسب الحالة")
         self.inv_in_stock = QLabel("0")
         self.inv_low_stock = QLabel("0")
         self.inv_expired = QLabel("0")
+        self._stock_bars = {}
+        for key, label, value_label, tone in (
+            ("ok", "متوفر", self.inv_in_stock, "green"),
+            ("low", "منخفض", self.inv_low_stock, "orange"),
+            ("out", "نفد / منتهي", self.inv_expired, "red"),
+        ):
+            line = QHBoxLayout()
+            dot = QLabel()
+            dot.setFixedSize(10, 10)
+            r, g, b = _ACCENT[tone]
+            dot.setStyleSheet(f"background: rgb({r},{g},{b}); border-radius: 3px;")
+            name = QLabel(label)
+            name.setObjectName("dashMuted")
+            value_label.setObjectName("dashStrong")
+            line.addWidget(dot)
+            line.addWidget(name)
+            line.addStretch()
+            line.addWidget(value_label)
+            stock_body.addLayout(line)
+            bar = QProgressBar()
+            bar.setObjectName("stockBar")
+            bar.setProperty("tone", tone)
+            bar.setTextVisible(False)
+            bar.setFixedHeight(8)
+            bar.setRange(0, 100)
+            stock_body.addWidget(bar)
+            stock_body.addSpacing(6)
+            self._stock_bars[key] = bar
+        stock_body.addStretch()
+        self.inventory_hint = QLabel("")
+        self.inventory_hint.setObjectName("dashMuted")
+        stock_body.addWidget(self.inventory_hint)
 
-        il.addWidget(inv_title)
-        il.addSpacing(6)
+        row2.addWidget(chart_card, 2)
+        row2.addWidget(stock_card, 1)
+        root.addLayout(row2)
 
-        for label_txt, color, val_lbl, bg in [
-            ("متوفر", "#10b981", self.inv_in_stock, "#d1fae5"),
-            ("منخفض", "#f59e0b", self.inv_low_stock, "#fef3c7"),
-            ("نفد", "#ef4444", self.inv_expired, "#fee2e2"),
-        ]:
-            row_frame = QFrame()
-            row_frame.setStyleSheet(
-                f"QFrame {{ background: {bg}; border-radius: 8px; padding: 2px; }}"
-            )
-            rl = QHBoxLayout(row_frame)
-            rl.setContentsMargins(10, 8, 10, 8)
-            dot = QLabel("●")
-            dot.setStyleSheet(f"color: {color}; font-size: 14px; background: transparent; border-radius: 0;")
-            lbl = QLabel(label_txt)
-            lbl.setStyleSheet(f"color: {color}; font-weight: 700; background: transparent; border-radius: 0;")
-            val_lbl.setStyleSheet(
-                f"color: {color}; font-weight: 800; font-size: 16px; background: transparent; border-radius: 0;")
-            rl.addWidget(dot)
-            rl.addWidget(lbl)
-            rl.addStretch()
-            rl.addWidget(val_lbl)
-            il.addWidget(row_frame)
+        # ---- Recent invoices + best sellers
+        row3 = QHBoxLayout()
+        row3.setSpacing(14)
+        sales_card, sales_body = self._card("أحدث المبيعات", None)
+        self.view_sales_btn = QPushButton("عرض الكل")
+        self.view_sales_btn.setObjectName("dashLinkBtn")
+        self.view_sales_btn.setCursor(Qt.PointingHandCursor)
+        sales_card.header.addWidget(self.view_sales_btn)
 
-        il.addStretch()
+        self.recent_sales_table = QTableWidget(0, 4)
+        self.recent_sales_table.setObjectName("dashTable")
+        self.recent_sales_table.setHorizontalHeaderLabels(["رقم الفاتورة", "الكاشير", "الوقت", "الإجمالي"])
+        self.recent_sales_table.verticalHeader().setVisible(False)
+        self.recent_sales_table.verticalHeader().setDefaultSectionSize(40)
+        self.recent_sales_table.setShowGrid(False)
+        self.recent_sales_table.setFrameShape(QFrame.NoFrame)
+        self.recent_sales_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.recent_sales_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.recent_sales_table.setFocusPolicy(Qt.NoFocus)
+        self.recent_sales_table.setMinimumHeight(260)
+        hh = self.recent_sales_table.horizontalHeader()
+        hh.setHighlightSections(False)
+        hh.setSectionResizeMode(QHeaderView.Stretch)
+        sales_body.addWidget(self.recent_sales_table)
 
-        # Col 3: Recent Activity feed
-        act_card = QFrame()
-        act_card.setObjectName("pageCard")
-        al = QVBoxLayout(act_card)
-        al.setContentsMargins(14, 12, 14, 12)
-        al.setSpacing(8)
+        top_card, top_body = self._card("الأكثر مبيعاً", "آخر 30 يوماً")
+        self.top_products_layout = QVBoxLayout()
+        self.top_products_layout.setSpacing(10)
+        top_body.addLayout(self.top_products_layout)
+        top_body.addStretch()
 
-        ah = QHBoxLayout()
-        act_title = QLabel("سجل النشاط الأخير")
-        act_title.setObjectName("sectionTitleLabel")
-        view_all = QPushButton("عرض الكل")
-        view_all.setProperty("variant", "outline")
-        self.view_all_btn = view_all
-        ah.addWidget(act_title)
-        ah.addStretch()
-        ah.addWidget(view_all)
+        row3.addWidget(sales_card, 2)
+        row3.addWidget(top_card, 1)
+        root.addLayout(row3)
 
+        # ---- Activity + quick actions
+        row4 = QHBoxLayout()
+        row4.setSpacing(14)
+        act_card, act_body = self._card("سجل النشاط الأخير", None)
+        self.view_all_btn = QPushButton("عرض الكل")
+        self.view_all_btn.setObjectName("dashLinkBtn")
+        self.view_all_btn.setCursor(Qt.PointingHandCursor)
+        act_card.header.addWidget(self.view_all_btn)
         self.activity_list_layout = QVBoxLayout()
-        self.activity_list_layout.setSpacing(6)
+        self.activity_list_layout.setSpacing(4)
+        act_body.addLayout(self.activity_list_layout)
+        act_body.addStretch()
 
-        al.addLayout(ah)
-        al.addLayout(self.activity_list_layout)
-        al.addStretch()
-
-        mid_row.addWidget(sales_card, 5)
-        mid_row.addWidget(inv_card, 3)
-        mid_row.addWidget(act_card, 4)
-        root.addLayout(mid_row)
-
-        # ── Bottom shortcut cards ────────────────────────
-        bottom_row = QHBoxLayout()
-        bottom_row.setSpacing(12)
-
-        # Keep internal keys in English for MainWindow wiring; display labels in Arabic
-        AR = {
-            'Suppliers': 'الموردون',
-            'Customers': 'العملاء',
-            'Categories': 'الفئات / الأقسام',
-            'Stock IN Today': 'الوارد اليوم',
-        }
-
-        shortcut_data = [
-            ("🚚", 'Suppliers', "4", "#f0f9ff", "#0369a1"),
-            ("👥", 'Customers', "0", "#f0fdf4", "#166534"),
-            ("🏷️", 'Categories', "0", "#fffbeb", "#92400e"),
-            ("📥", 'Stock IN Today', "0", "#fdf4ff", "#6b21a8"),
-        ]
+        quick_card, quick_body = self._card("إجراءات سريعة", None)
         self.shortcut_labels = {}
         self.shortcut_cards = {}
-        for icon, key, val, bg, color in shortcut_data:
-            # display label is Arabic translation
-            display = AR.get(key, key)
-            card, val_lbl = self._shortcut_card(icon, display, val, bg, color)
-            self.shortcut_labels[key] = val_lbl
-            self.shortcut_cards[key] = card
-            bottom_row.addWidget(card, 1)
+        for key, label, icon_name, tone in (
+            ("Stock IN Today", "المخزون والمنتجات", "package", "blue"),
+            ("Categories", "الأقسام والفئات", "tag", "orange"),
+            ("Customers", "العملاء", "users", "green"),
+            ("Suppliers", "الموردون", "truck", "purple"),
+        ):
+            btn, count = self._quick_action(label, icon_name, tone)
+            self.shortcut_cards[key] = btn
+            self.shortcut_labels[key] = count
+            quick_body.addWidget(btn)
+        quick_body.addStretch()
 
-        # ensure bottom row has min height so cards are not cut off
-        bottom_wrapper = QFrame()
-        br_l = QVBoxLayout(bottom_wrapper)
-        br_l.setContentsMargins(0, 4, 0, 4)
-        br_l.addLayout(bottom_row)
-        bottom_wrapper.setMinimumHeight(110)
-
-        root.addWidget(bottom_wrapper)
+        row4.addWidget(act_card, 2)
+        row4.addWidget(quick_card, 1)
+        root.addLayout(row4)
         root.addStretch()
 
         scroll.setWidget(body)
@@ -290,190 +333,261 @@ class DashboardTab(QWidget):
         outer.addWidget(scroll)
 
     # ------------------------------------------------------------------
-    # Stat card builder
+    # Builders
     # ------------------------------------------------------------------
-    def _stat_card(self, icon, title, value, sub, variant):
+    def _metric(self, title, icon_name, tone):
         card = ClickableStatCard()
-        card.setProperty("card", "stat")
-        card.setProperty("cardVariant", variant)
+        card.setObjectName("metricCard")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(10)
 
-        ly = QVBoxLayout(card)
-        ly.setContentsMargins(16, 14, 16, 14)
-        ly.setSpacing(4)
-
-        top_row = QHBoxLayout()
+        top = QHBoxLayout()
+        text_col = QVBoxLayout()
+        text_col.setSpacing(4)
         title_lbl = QLabel(title)
-        title_lbl.setObjectName("statTitleLabel")
-        icon_lbl = QLabel(icon)
-        icon_lbl.setObjectName("statIconLabel")
-        top_row.addWidget(title_lbl)
-        top_row.addStretch()
-        top_row.addWidget(icon_lbl)
+        title_lbl.setObjectName("metricTitle")
+        value_lbl = QLabel("0")
+        value_lbl.setObjectName("metricValue")
+        text_col.addWidget(title_lbl)
+        text_col.addWidget(value_lbl)
+        top.addLayout(text_col, 1)
 
-        val_lbl = QLabel(value)
-        val_lbl.setObjectName("statValueLabel")
-
-        sub_lbl = QLabel(sub)
-        sub_lbl.setObjectName("statSubLabel")
-
-        ly.addLayout(top_row)
-        ly.addWidget(val_lbl)
-        ly.addWidget(sub_lbl)
-
-        return card, val_lbl
-
-    # ------------------------------------------------------------------
-    # Shortcut card builder
-    # ------------------------------------------------------------------
-    def _shortcut_card(self, icon, label_txt, value, bg, color):
-        # Use a QPushButton so it can be clicked and connected from parent
-        card_btn = QPushButton()
-        card_btn.setObjectName("shortcutCard")
-        card_btn.setStyleSheet(f"QPushButton#shortcutCard {{ background: #ffffff; border: 1px solid #e8edf5; border-radius: 10px; padding: 12px; text-align: right; }}")
-        card_btn.setFlat(True)
-
-        ly = QHBoxLayout(card_btn)
-        ly.setContentsMargins(14, 12, 14, 12)
-        ly.setSpacing(12)
-
-        icon_box = QLabel(icon)
-        # slightly larger icon container for visual balance
-        icon_box.setFixedSize(56, 56)
+        r, g, b = _ACCENT[tone]
+        icon_box = QLabel()
+        icon_box.setFixedSize(44, 44)
         icon_box.setAlignment(Qt.AlignCenter)
-        icon_box.setStyleSheet(
-            f"QLabel {{ background: {bg}; border-radius: 12px; "
-            f"font-size: 22px; border: none; }}"
-        )
+        icon_box.setStyleSheet(f"background: rgba({r},{g},{b},0.12); border-radius: 12px;")
+        icon_box.setPixmap(icons.pixmap(icon_name, f"#{r:02x}{g:02x}{b:02x}", 22))
+        top.addWidget(icon_box, 0, Qt.AlignTop)
+        lay.addLayout(top)
 
-        txt_col = QVBoxLayout()
-        txt_col.setSpacing(4)
-        lbl = QLabel(label_txt)
-        lbl.setStyleSheet("color: #475569; font-size: 13px; font-weight: 700; background: transparent; border-radius: 0;")
-        val_lbl = QLabel(value)
-        val_lbl.setStyleSheet(f"color: {color}; font-size: 22px; font-weight: 800; background: transparent; border-radius: 0;")
-        txt_col.addWidget(lbl)
-        txt_col.addWidget(val_lbl)
+        sub_lbl = QLabel("")
+        sub_lbl.setObjectName("metricSub")
+        lay.addWidget(sub_lbl)
+        return card, value_lbl, sub_lbl
 
-        ly.addWidget(icon_box)
-        ly.addLayout(txt_col)
-        ly.addStretch()
-
-        # enforce consistent action card height to avoid clipping
-        try:
-            card_btn.setMinimumHeight(85)
-            card_btn.setMaximumHeight(100)
-        except Exception:
-            pass
-
-        return card_btn, val_lbl
-
-    # ------------------------------------------------------------------
-    # Activity item builder
-    # ------------------------------------------------------------------
-    def _build_activity_item(self, icon, text, time_txt):
-        frame = QFrame()
-        frame.setObjectName("activityItem")
-        ly = QHBoxLayout(frame)
-        ly.setContentsMargins(8, 6, 8, 6)
-        ly.setSpacing(8)
-
-        icon_lbl = QLabel(icon)
-        icon_lbl.setFixedWidth(24)
-        icon_lbl.setAlignment(Qt.AlignCenter)
-        icon_lbl.setStyleSheet("font-size: 14px; background: transparent; border-radius: 0;")
-
+    def _card(self, title, subtitle):
+        card = QFrame()
+        card.setObjectName("dashCard")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(10)
+        header = QHBoxLayout()
         col = QVBoxLayout()
         col.setSpacing(2)
-        txt_lbl = QLabel(text)
-        txt_lbl.setStyleSheet("font-size: 12px; font-weight: 600; color: #334155; background: transparent; border-radius: 0;")
-        time_lbl = QLabel(time_txt)
-        time_lbl.setStyleSheet("font-size: 11px; color: #94a3b8; background: transparent; border-radius: 0;")
-        col.addWidget(txt_lbl)
-        col.addWidget(time_lbl)
+        t = QLabel(title)
+        t.setObjectName("dashCardTitle")
+        col.addWidget(t)
+        if subtitle:
+            s = QLabel(subtitle)
+            s.setObjectName("dashMuted")
+            col.addWidget(s)
+        header.addLayout(col)
+        header.addStretch()
+        lay.addLayout(header)
+        card.header = header
+        return card, lay
 
-        ly.addWidget(icon_lbl)
-        ly.addLayout(col)
+    def _quick_action(self, label, icon_name, tone):
+        btn = QPushButton()
+        btn.setObjectName("quickAction")
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setMinimumHeight(56)
+        lay = QHBoxLayout(btn)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(10)
+        r, g, b = _ACCENT[tone]
+        icon_box = QLabel()
+        icon_box.setFixedSize(34, 34)
+        icon_box.setAlignment(Qt.AlignCenter)
+        icon_box.setStyleSheet(f"background: rgba({r},{g},{b},0.12); border-radius: 9px;")
+        icon_box.setPixmap(icons.pixmap(icon_name, f"#{r:02x}{g:02x}{b:02x}", 17))
+        icon_box.setAttribute(Qt.WA_TransparentForMouseEvents)
+        text = QLabel(label)
+        text.setObjectName("quickActionText")
+        text.setAttribute(Qt.WA_TransparentForMouseEvents)
+        count = QLabel("0")
+        count.setObjectName("pill")
+        count.setAttribute(Qt.WA_TransparentForMouseEvents)
+        lay.addWidget(icon_box)
+        lay.addWidget(text)
+        lay.addStretch()
+        lay.addWidget(count)
+        return btn, count
+
+    def _activity_item(self, ok, text, time_txt):
+        frame = QFrame()
+        frame.setObjectName("activityItem")
+        lay = QHBoxLayout(frame)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(10)
+        tone = "green" if ok else "red"
+        r, g, b = _ACCENT[tone]
+        icon_box = QLabel()
+        icon_box.setFixedSize(30, 30)
+        icon_box.setAlignment(Qt.AlignCenter)
+        icon_box.setStyleSheet(f"background: rgba({r},{g},{b},0.12); border-radius: 15px;")
+        icon_box.setPixmap(icons.pixmap("user" if ok else "shield", f"#{r:02x}{g:02x}{b:02x}", 15))
+        txt = QLabel(text)
+        txt.setObjectName("activityText")
+        when = QLabel(time_txt)
+        when.setObjectName("dashMuted")
+        lay.addWidget(icon_box)
+        lay.addWidget(txt, 1)
+        lay.addWidget(when)
         return frame
+
+    @staticmethod
+    def _clear(layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+
+    @staticmethod
+    def _trend_text(today, yesterday):
+        if yesterday <= 0:
+            return "" if today <= 0 else "▲ "
+        change = (today - yesterday) / yesterday * 100
+        arrow = "▲" if change >= 0 else "▼"
+        return f"{arrow} {abs(change):.0f}% "
 
     # ------------------------------------------------------------------
     # Refresh / data
     # ------------------------------------------------------------------
     def refresh(self):
+        now = datetime.now()
+        if i18n.is_en():
+            self.date_label.setText(f"{now.strftime('%A %d %B %Y')}  •  {self.store_name}")
+        else:
+            self.date_label.setText(
+                f"{_DAYS_AR[now.weekday()]} {now.day} {_MONTHS_AR[now.month - 1]} {now.year}  •  {self.store_name}"
+            )
+
         summary = self.db.get_dashboard_summary()
-        self.products_value.setText(str(summary["products_count"]))
-        self.sales_value.setText(f"{summary['sales_today']:.2f} $")
-        expiry_rows = self.db.get_expiry_report(days=60)
-        expired_count = sum(1 for r in expiry_rows if r.get("expiry_status") == "EXPIRED")
-        near_count = sum(1 for r in expiry_rows if r.get("expiry_status") == "NEAR_EXPIRY")
+        week = self.db.get_daily_sales(7)
+        today_sales = week[-1]["total"] if week else float(summary["sales_today"] or 0)
+        yesterday_sales = week[-2]["total"] if len(week) > 1 else 0
+        today_orders = int(summary.get("invoices_today") or 0)
+        yesterday_orders = week[-2]["orders"] if len(week) > 1 else 0
+
+        self.sales_value.setText(money(today_sales))
+        self.sales_sub.setText(f"{self._trend_text(today_sales, yesterday_sales)}أمس: {money(yesterday_sales)}")
+        self._tone(self.sales_sub, today_sales, yesterday_sales)
+        self.orders_value.setText(str(today_orders))
+        self.orders_sub.setText(f"{self._trend_text(today_orders, yesterday_orders)}أمس: {yesterday_orders}")
+        self._tone(self.orders_sub, today_orders, yesterday_orders)
+
+        month = self.db.get_sales_totals(now.strftime("%Y-%m-01"))
+        self.month_value.setText(money(month["total"]))
+        self.month_sub.setText(f"{month['orders']} {i18n.tr('فاتورة')}")
+        self.sales_chart.set_data(week)
+
         all_products = self.db.list_products()
-        # Count unique available products with stock_qty > 0 (excluding 0 stock)
         try:
-            available_items_count = self.db.get_available_products_count()
+            available = self.db.get_available_products_count()
         except Exception:
-            available_items_count = sum(1 for p in all_products if float(p.get("stock_qty", 0) or 0) > 0)
+            available = sum(1 for p in all_products if float(p.get("stock_qty") or 0) > 0)
+        low = sum(1 for p in all_products if 0 < float(p.get("stock_qty") or 0) <= 5)
+        out = sum(1 for p in all_products if float(p.get("stock_qty") or 0) <= 0)
+        expiry_rows = self.db.get_expiry_report(days=60)
+        expired = sum(1 for r in expiry_rows if r.get("expiry_status") == "EXPIRED")
 
-        # count of products with low stock (<=5 and >0)
-        low_stock_count = sum(1 for p in all_products if 0 < float(p.get("stock_qty", 0) or 0) <= 5)
-        # count of out of stock products (stock_qty == 0)
-        out_of_stock_count = sum(1 for p in all_products if float(p.get("stock_qty", 0) or 0) <= 0)
+        self.inventory_value.setText(money(self.db.get_inventory_value()))
+        self.inventory_sub.setText(f"{available} {i18n.tr('منتج متوفر')}")
+        self.products_value.setText(str(summary["products_count"]))
+        self.products_sub.setText(f"{summary.get('categories_count', 0)} {i18n.tr('قسم')}")
+        self.low_stock_value.setText(str(low))
+        self.low_sub.setText("يحتاج إعادة طلب")
+        self.invoices_value.setText(str(expired + out))
+        self.out_sub.setText("مطلوب إجراء")
+        self.customers_value.setText(str(summary.get("customers_count", 0)))
+        self.customers_sub.setText("عميل مسجل")
 
-        self.low_stock_value.setText(str(low_stock_count))
-        self.invoices_value.setText(str(expired_count + out_of_stock_count))
-        # show count of unique available items in stock (distinct active products where stock > 0)
-        self.inv_in_stock.setText(str(available_items_count))
-        # show number of low-stock product SKUs
-        self.inv_low_stock.setText(str(low_stock_count))
-        self.inv_expired.setText(str(expired_count + out_of_stock_count))
+        total_products = max(1, len(all_products))
+        healthy = max(0, available - low)
+        self.inv_in_stock.setText(str(healthy))
+        self.inv_low_stock.setText(str(low))
+        self.inv_expired.setText(str(expired + out))
+        self._stock_bars["ok"].setValue(int(healthy * 100 / total_products))
+        self._stock_bars["low"].setValue(int(low * 100 / total_products))
+        self._stock_bars["out"].setValue(int(min(total_products, expired + out) * 100 / total_products))
+        self.inventory_hint.setText(f"{len(all_products)} {i18n.tr('منتج في المخزون')}")
 
-        # update suppliers count on dashboard
+        # Recent invoices
+        rows = self.db.get_sales_report("2000-01-01", "2999-12-31")[:7]
+        self.recent_sales_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            inv = QTableWidgetItem(row.get("invoice_no", "-"))
+            inv.setForeground(QColor(theme.color("primary")))
+            f = inv.font()
+            f.setBold(True)
+            inv.setFont(f)
+            self.recent_sales_table.setItem(i, 0, inv)
+            self.recent_sales_table.setItem(i, 1, QTableWidgetItem(row.get("username") or "-"))
+            created = str(row.get("created_at") or "")
+            self.recent_sales_table.setItem(i, 2, QTableWidgetItem(created[5:16].replace("T", " ")))
+            total = QTableWidgetItem(money(row.get("total", 0)))
+            tf = total.font()
+            tf.setBold(True)
+            total.setFont(tf)
+            self.recent_sales_table.setItem(i, 3, total)
+
+        # Best sellers
+        self._clear(self.top_products_layout)
+        top = self.db.get_top_products(5, 30)
+        if not top:
+            empty = QLabel("لا توجد مبيعات بعد")
+            empty.setObjectName("dashMuted")
+            self.top_products_layout.addWidget(empty)
+        for rank, item in enumerate(top, start=1):
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            badge = QLabel(str(rank))
+            badge.setObjectName("rankBadge")
+            badge.setFixedSize(28, 28)
+            badge.setAlignment(Qt.AlignCenter)
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            name = QLabel(item.get("name") or "-")
+            name.setObjectName("dashStrong")
+            qty = float(item.get("qty") or 0)
+            sold = QLabel(f"{qty:g} {i18n.tr('مباع')}")
+            sold.setObjectName("dashMuted")
+            col.addWidget(name)
+            col.addWidget(sold)
+            rev = QLabel(money(item.get("revenue") or 0))
+            rev.setObjectName("dashStrong")
+            line.addWidget(badge)
+            line.addLayout(col, 1)
+            line.addWidget(rev)
+            holder = QWidget()
+            holder.setLayout(line)
+            self.top_products_layout.addWidget(holder)
+
+        # Activity
+        self._clear(self.activity_list_layout)
+        for log in self.db.get_login_history(6):
+            ok = log.get("status") == "SUCCESS"
+            action = "سجل الدخول" if ok else "محاولة فاشلة"
+            self.activity_list_layout.addWidget(
+                self._activity_item(ok, f"{log.get('username', '-')} — {action}", str(log.get("login_at", "-"))[:16])
+            )
+
+        # Quick action counts
         try:
-            suppliers = self.db.list_suppliers()
-            if "Suppliers" in self.shortcut_labels:
-                self.shortcut_labels["Suppliers"].setText(str(len(suppliers)))
+            self.shortcut_labels["Suppliers"].setText(str(len(self.db.list_suppliers())))
         except Exception:
             pass
+        self.shortcut_labels["Customers"].setText(str(summary.get("customers_count", 0)))
+        self.shortcut_labels["Categories"].setText(str(summary.get("categories_count", 0)))
+        self.shortcut_labels["Stock IN Today"].setText(str(summary["products_count"]))
 
-        sales_rows = self.db.get_sales_report("2000-01-01", "2999-12-31")[:6]
-        self.recent_sales_table.setRowCount(len(sales_rows))
-        for i, row in enumerate(sales_rows):
-            inv_item = QTableWidgetItem(row.get("invoice_no", "-"))
-            inv_item.setForeground(QBrush(QColor("#1d4ed8")))
-            self.recent_sales_table.setItem(i, 0, inv_item)
-            self.recent_sales_table.setItem(i, 1, QTableWidgetItem("عميل مباشر"))
-            total_item = QTableWidgetItem(f"{row.get('total', 0):.2f} $")
-            total_item.setForeground(QBrush(QColor("#059669")))
-            self.recent_sales_table.setItem(i, 2, total_item)
-        self.recent_sales_table.resizeColumnsToContents()
-
-        # Clear and rebuild activity feed
-        while self.activity_list_layout.count():
-            item = self.activity_list_layout.takeAt(0)
-            w = item.widget()
-            if w:
-                w.deleteLater()
-
-        logs = self.db.get_login_history(6)
-        icons = {"SUCCESS": "🔓", "FAILED": "🔐"}
-        for l in logs:
-            action = "سجل الدخول" if l.get("status") == "SUCCESS" else "محاولة فاشلة"
-            frame = self._build_activity_item(
-                icons.get(l.get("status", ""), "🔔"),
-                f"{l.get('username', '-')} — {action}",
-                l.get("login_at", "-"),
-            )
-            self.activity_list_layout.addWidget(frame)
-
-        # Shortcut card updates
-        customers = self.db.list_customers()
-        if "Customers" in self.shortcut_labels:
-            self.shortcut_labels["Customers"].setText(str(len(customers)))
-        if "Categories" in self.shortcut_labels:
-            try:
-                cats_count = summary.get("categories_count")
-                if cats_count is None:
-                    cats_count = len(self.db.list_categories())
-            except Exception:
-                cats_count = len(self.db.get_distinct_categories())
-            self.shortcut_labels["Categories"].setText(str(cats_count))
-        if "Stock IN Today" in self.shortcut_labels:
-            self.shortcut_labels["Stock IN Today"].setText(str(summary["products_count"]))
+    @staticmethod
+    def _tone(label, today, yesterday):
+        tone = "" if yesterday <= 0 and today <= 0 else ("up" if today >= yesterday else "down")
+        label.setProperty("trend", tone)
+        label.style().unpolish(label)
+        label.style().polish(label)

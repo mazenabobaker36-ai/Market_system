@@ -1009,6 +1009,63 @@ class DBManager:
                 "categories_count": categories_count,
             }
 
+    def get_daily_sales(self, days: int = 7) -> List[Dict[str, Any]]:
+        """Sales total and invoice count per day for the last ``days`` days (oldest first)."""
+        start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT DATE(created_at) AS day, COALESCE(SUM(total), 0) AS total, COUNT(*) AS orders
+                FROM Invoices
+                WHERE DATE(created_at) >= DATE(?)
+                GROUP BY DATE(created_at)
+                """,
+                (start,),
+            ).fetchall()
+        by_day = {r["day"]: dict(r) for r in rows}
+        out = []
+        for offset in range(days - 1, -1, -1):
+            day = (datetime.now() - timedelta(days=offset)).strftime("%Y-%m-%d")
+            row = by_day.get(day, {})
+            out.append({"day": day, "total": float(row.get("total") or 0), "orders": int(row.get("orders") or 0)})
+        return out
+
+    def get_sales_totals(self, since: str) -> Dict[str, Any]:
+        """Sales total and invoice count from ``since`` (YYYY-MM-DD) until now."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(total), 0) AS total, COUNT(*) AS orders FROM Invoices "
+                "WHERE DATE(created_at) >= DATE(?) AND status != 'Refunded'",
+                (since,),
+            ).fetchone()
+        return {"total": float(row["total"] or 0), "orders": int(row["orders"] or 0)}
+
+    def get_top_products(self, limit: int = 5, days: int = 30) -> List[Dict[str, Any]]:
+        """Best-selling products by revenue over the last ``days`` days."""
+        start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.name AS name, SUM(ii.qty) AS qty, SUM(ii.subtotal) AS revenue
+                FROM Invoice_Items ii
+                JOIN Invoices i ON i.id = ii.invoice_id
+                LEFT JOIN Products p ON p.id = ii.product_id
+                WHERE DATE(i.created_at) >= DATE(?) AND i.status != 'Refunded'
+                GROUP BY ii.product_id
+                ORDER BY revenue DESC
+                LIMIT ?
+                """,
+                (start, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_inventory_value(self) -> float:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(stock_qty * default_price), 0) AS v FROM Products WHERE stock_qty > 0"
+            ).fetchone()
+        return float(row["v"] or 0)
+
     def get_login_history(self, limit: int = 100) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(

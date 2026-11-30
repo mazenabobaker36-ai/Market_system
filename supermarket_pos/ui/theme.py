@@ -1035,6 +1035,247 @@ QCheckBox#receiptModeToggle:hover, QCheckBox#receiptModeToggle:checked {
     color: #0f172a;
 }
 QPushButton#checkoutBtn { font-size: 17px; border-radius: 12px; min-height: 40px; }
+
+/* ============================================================
+   CASHIER SCREEN — FreshMart layout
+   ============================================================ */
+QFrame#posCard { border-radius: 12px; border: 1px solid #e2e8f0; }
+QLineEdit#barcodeInput {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 15px;
+    min-height: 24px;
+}
+QLineEdit#barcodeInput:focus { border: 2px solid #2563eb; }
+QLineEdit#qtyInput { border-radius: 10px; font-size: 16px; min-height: 24px; }
+QPushButton#addToCartBtn { border-radius: 10px; font-size: 14px; min-height: 28px; padding: 8px 16px; }
+QScrollArea#chipScroll { background: transparent; border: none; }
+QPushButton#categoryChip {
+    background: #f1f5f9;
+    color: #64748b;
+    border: none;
+    border-radius: 14px;
+    padding: 5px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 18px;
+}
+QPushButton#categoryChip:hover { background: #e2e8f0; color: #0f172a; }
+QPushButton#categoryChip:checked { background: #2563eb; color: #ffffff; }
+
+QTabWidget#productTabs::pane { border: none; background: transparent; top: 0; }
+QTabWidget#productTabs QTabBar::tab {
+    background: #f1f5f9;
+    color: #64748b;
+    border: none;
+    padding: 7px 18px;
+    margin: 0 2px 8px 2px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 13px;
+}
+QTabWidget#productTabs QTabBar::tab:selected { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; }
+
+QFrame#productTile {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+QFrame#productTile:hover { border: 1px solid #2563eb; background: #ffffff; }
+QFrame#productTile[state="out"] { background: #f8fafc; }
+QFrame#productTile QLabel { background: transparent; border: none; }
+QLabel#productTileName { font-size: 13px; font-weight: 700; color: #0f172a; }
+QLabel#productTileMeta { font-size: 11px; color: #64748b; }
+QLabel#productTilePrice { font-size: 15px; font-weight: 800; color: #2563eb; }
+QFrame#productTile[state="out"] QLabel#productTilePrice { color: #94a3b8; }
+QPushButton#weightChip {
+    background: #ffffff;
+    color: #2563eb;
+    border: 1px solid #bfdbfe;
+    border-radius: 6px;
+    padding: 2px 0;
+    font-size: 12px;
+    font-weight: 700;
+    min-height: 18px;
+}
+QPushButton#weightChip:hover { background: #eff6ff; }
+QLabel#gridEmpty { color: #64748b; padding: 32px; font-weight: 600; }
+
+QLabel#pill {
+    border-radius: 10px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    background: #f1f5f9;
+    color: #475569;
+}
+QLabel#pill[tone="green"] { background: #dbeafe; color: #1d4ed8; }
+QLabel#pill[tone="yellow"] { background: #fef3c7; color: #a16207; }
+QLabel#pill[tone="red"] { background: #fee2e2; color: #b91c1c; }
+
+QFrame#cartPanel {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+QFrame#cartPanel QLabel, QFrame#cartPanel QCheckBox { background: transparent; }
+QFrame#cartSection {
+    background: transparent;
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    border-radius: 0;
+}
+QComboBox#customerCombo { border: none; background: transparent; font-size: 13px; padding: 4px 2px; }
+QPushButton#cartClearBtn {
+    background: transparent;
+    color: #64748b;
+    border: none;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#cartClearBtn:hover { background: #f1f5f9; color: #0f172a; border-radius: 6px; }
+QLabel#cartEmpty { color: #94a3b8; font-size: 14px; padding: 24px; }
+
+QTableWidget#cartTable {
+    background: #ffffff;
+    border: none;
+    border-radius: 0;
+    gridline-color: transparent;
+}
+QTableWidget#cartTable::item { border-bottom: 1px solid #f1f5f9; padding: 0; }
+QTableWidget#cartTable::item:selected { background: #eff6ff; color: #0f172a; }
+QLabel#cartLineName { font-size: 13px; font-weight: 700; color: #0f172a; }
+QLabel#cartLineMeta { font-size: 12px; color: #64748b; }
+QLabel#cartLineQty { font-size: 14px; font-weight: 700; color: #0f172a; }
+QLabel#cartLineTotal { font-size: 14px; font-weight: 800; color: #0f172a; }
+QPushButton#qtyStepBtn {
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+QPushButton#qtyStepBtn[tone="primary"] { background: #eff6ff; color: #2563eb; border: 1px solid #2563eb; }
+QPushButton#qtyStepBtn:hover { background: #e2e8f0; }
+QPushButton#qtyStepBtn[tone="primary"]:hover { background: #dbeafe; }
+QPushButton#cartRemoveBtn {
+    background: transparent;
+    color: #94a3b8;
+    border: none;
+    border-radius: 6px;
+    padding: 0;
+    font-size: 12px;
+}
+QPushButton#cartRemoveBtn:hover { background: #fee2e2; color: #dc2626; }
+
+QFrame#cartSummary {
+    background: transparent;
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    border-radius: 0;
+}
+QLabel#summaryKey { font-size: 13px; color: #64748b; }
+QLabel#summaryValue { font-size: 13px; font-weight: 600; color: #0f172a; }
+QLabel#summaryDiscount { font-size: 13px; font-weight: 600; color: #dc2626; }
+QPushButton#discountChip {
+    background: transparent;
+    color: #64748b;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    min-height: 16px;
+}
+QPushButton#discountChip:hover { border-color: #93c5fd; }
+QPushButton#discountChip:checked { background: #eff6ff; color: #2563eb; border: 1px solid #2563eb; }
+QLabel#grandTotalLabel { font-size: 16px; font-weight: 800; color: #0f172a; }
+QDoubleSpinBox#grandTotalSpin {
+    background: transparent;
+    border: none;
+    color: #2563eb;
+    font-size: 22px;
+    font-weight: 800;
+    padding: 0;
+    min-height: 34px;
+}
+QDoubleSpinBox#grandTotalSpin:disabled { color: #2563eb; }
+QDoubleSpinBox#grandTotalSpin:focus { background: #f8fafc; border-radius: 8px; }
+QLineEdit#cashInput { border-radius: 10px; font-size: 14px; padding: 7px 10px; }
+QLabel#changeLabel { font-size: 13px; font-weight: 800; }
+QLabel#changeLabel[tone="green"] { color: #047857; }
+QLabel#changeLabel[tone="red"] { color: #b91c1c; }
+QPushButton#checkoutBtn { font-size: 16px; font-weight: 800; border-radius: 12px; min-height: 30px; padding: 10px; }
+QCheckBox#receiptModeToggle { font-size: 13px; }
+
+/* ============================================================
+   DASHBOARD — FreshMart layout
+   ============================================================ */
+QWidget#dashboardBody { background: transparent; }
+QLabel#dashTitle { font-size: 24px; font-weight: 800; color: #0f172a; background: transparent; }
+QLabel#dashSubtitle { font-size: 13px; color: #64748b; background: transparent; }
+QFrame#metricCard, QFrame#dashCard {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+QFrame#metricCard[clickable="true"]:hover { border: 1px solid #2563eb; }
+QFrame#metricCard QLabel, QFrame#dashCard QLabel { background: transparent; border: none; }
+QLabel#metricTitle { font-size: 12px; font-weight: 700; color: #64748b; }
+QLabel#metricValue { font-size: 22px; font-weight: 800; color: #0f172a; }
+QLabel#metricSub { font-size: 12px; color: #64748b; }
+QLabel#metricSub[trend="up"] { color: #047857; }
+QLabel#metricSub[trend="down"] { color: #b91c1c; }
+QLabel#dashCardTitle { font-size: 15px; font-weight: 700; color: #0f172a; }
+QLabel#dashMuted { font-size: 12px; color: #64748b; }
+QLabel#dashStrong { font-size: 13px; font-weight: 700; color: #0f172a; }
+QPushButton#dashLinkBtn {
+    background: transparent;
+    color: #64748b;
+    border: none;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#dashLinkBtn:hover { color: #2563eb; background: #f1f5f9; border-radius: 6px; }
+QTableWidget#dashTable {
+    background: #ffffff;
+    border: none;
+    gridline-color: transparent;
+    font-size: 13px;
+    color: #0f172a;
+}
+QTableWidget#dashTable::item { border-bottom: 1px solid #f1f5f9; padding: 0 8px; }
+QTableWidget#dashTable::item:selected { background: #eff6ff; color: #0f172a; }
+QTableWidget#dashTable QHeaderView::section {
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 8px;
+    border: none;
+    border-bottom: 1px solid #e2e8f0;
+}
+QProgressBar#stockBar { background: #f1f5f9; border: none; border-radius: 4px; }
+QProgressBar#stockBar::chunk { border-radius: 4px; background: #22c55e; }
+QProgressBar#stockBar[tone="orange"]::chunk { background: #f59e0b; }
+QProgressBar#stockBar[tone="red"]::chunk { background: #ef4444; }
+QPushButton#quickAction {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    text-align: left;
+}
+QPushButton#quickAction:hover { border: 1px solid #2563eb; background: #ffffff; }
+QLabel#quickActionText { font-size: 14px; font-weight: 700; color: #0f172a; background: transparent; }
+QLabel#rankBadge { background: #f1f5f9; color: #64748b; border-radius: 8px; font-weight: 700; font-size: 12px; }
+QFrame#activityItem { background: transparent; border: none; border-bottom: 1px solid #f1f5f9; border-radius: 0; }
+QLabel#activityText { font-size: 13px; font-weight: 600; color: #334155; }
 """
 
 

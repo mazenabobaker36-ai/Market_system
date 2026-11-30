@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QScrollArea,
     QShortcut,
+    QSizePolicy,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -50,225 +51,121 @@ from utils import i18n, icons, settings
 from ui import theme
 
 
+_CATEGORY_EMOJI = {
+    "مشروبات": "🥤", "Drinks": "🥤", "أطعمة": "🍟", "Food": "🍟", "Snacks": "🍟",
+    "مخبوزات": "🥐", "Bakery": "🥐", "منظفات": "🧼", "Cleaning": "🧼", "ألبان": "🥛",
+    "Dairy": "🥛", "حلويات": "🍫", "Sweets": "🍫", "خضروات": "🥦", "فواكه": "🍎",
+    "لحوم": "🥩", "إلكترونيات": "🔌",
+}
+
+
 class SquareProductCard(QFrame):
-    """Redesigned and expanded Product Card widget for POS quick menu grid."""
+    """Product tile for the cashier grid (FreshMart "pos-product-card").
+
+    Fixed-price products are added to the cart with one click. Weighted products show
+    quick weight buttons; clicking the tile itself opens the weight dialog.
+    """
     def __init__(self, product: dict, on_click_callback, parent=None):
         super().__init__(parent)
         self.product = product
         self.on_click_callback = on_click_callback
-        self.setMinimumSize(155, 214)
-        self.setObjectName("squareProductCard")
+        self.setObjectName("productTile")
         self.setAttribute(Qt.WA_Hover, True)
+        self.setMinimumSize(150, 170)
+        self.setMaximumSize(260, 200)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._build_ui()
 
     def _build_ui(self):
         stock = float(self.product.get("stock_qty") or 0)
         is_out = stock <= 0
+        self.setProperty("state", "out" if is_out else "ok")
         self.setCursor(Qt.ForbiddenCursor if is_out else Qt.PointingHandCursor)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
-        layout.setAlignment(Qt.AlignCenter)
 
         name = self.product.get("name") or "-"
         price = float(self.product.get("default_price") or 0.0)
         cat = (self.product.get("category") or "أخرى").strip() or "أخرى"
-        img_path = self.product.get("image_path")
         barcode = self.product.get("barcode") or "-"
+        weighted = is_weighted_product(self.product)
 
-        # --- Top: Thumbnail Image or Clean Default Placeholder Icon (Height: 80px) ---
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(6)
+
         self.icon_label = QLabel()
+        self.icon_label.setObjectName("productTileImage")
         self.icon_label.setAlignment(Qt.AlignCenter)
-        self.icon_label.setFixedHeight(80)
-        self.icon_label.setObjectName("squareCardImageContainer")
-        pixmap = self._get_card_pixmap(img_path, cat, width=138, height=76)
-        self.icon_label.setPixmap(pixmap)
-        layout.addWidget(self.icon_label, 0, Qt.AlignCenter)
+        self.icon_label.setFixedHeight(64)
+        self.icon_label.setPixmap(self._get_card_pixmap(self.product.get("image_path"), cat))
+        layout.addWidget(self.icon_label)
 
-        # --- Middle: Product Name in bold, high-contrast text (font-size: 14px) ---
-        self.name_label = QLabel()
-        self.name_label.setAlignment(Qt.AlignCenter)
-        self.name_label.setObjectName("squareCardTitle")
+        self.name_label = QLabel(name)
+        self.name_label.setObjectName("productTileName")
         self.name_label.setWordWrap(True)
-        self.name_label.setText(name)
         self.name_label.setToolTip(f"{name}\nالباركود: {barcode}\nالتصنيف: {cat}\nالسعر: {price:.2f} ج.م")
-        layout.addWidget(self.name_label, 1)
+        layout.addWidget(self.name_label)
 
-        # --- Bottom: Price Badge & Stock Tag styled with distinct soft pill backgrounds ---
-        badge_row = QHBoxLayout()
-        badge_row.setContentsMargins(0, 0, 0, 0)
-        badge_row.setSpacing(6)
+        self.category_label = QLabel(cat)
+        self.category_label.setObjectName("productTileMeta")
+        layout.addWidget(self.category_label)
+        layout.addStretch()
 
-        self.price_label = QLabel(f"{price:.2f} ج.م")
-        self.price_label.setObjectName("squareCardPrice")
-        self.price_label.setAlignment(Qt.AlignCenter)
-
+        bottom = QHBoxLayout()
+        bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.setSpacing(6)
+        unit = " / كجم" if weighted else ""
+        self.price_label = QLabel(f"{price:.2f} ج.م{unit}")
+        self.price_label.setObjectName("productTilePrice")
+        bottom.addWidget(self.price_label)
+        bottom.addStretch()
         if is_out:
             self.stock_label = QLabel("نفد")
-            self.stock_label.setObjectName("squareCardStockOut")
+            self.stock_label.setProperty("tone", "red")
         elif stock <= 5:
-            self.stock_label = QLabel(f"{int(stock)} 📦")
-            self.stock_label.setObjectName("squareCardStockLow")
+            self.stock_label = QLabel("منخفض")
+            self.stock_label.setProperty("tone", "yellow")
         else:
-            self.stock_label = QLabel(f"{int(stock)} 📦")
-            self.stock_label.setObjectName("squareCardStockOk")
+            self.stock_label = None
+        if self.stock_label is not None:
+            self.stock_label.setObjectName("pill")
+            bottom.addWidget(self.stock_label)
+        layout.addLayout(bottom)
 
-        self.stock_label.setAlignment(Qt.AlignCenter)
-
-        badge_row.addWidget(self.price_label, 1)
-        badge_row.addWidget(self.stock_label, 1)
-        layout.addLayout(badge_row)
-
-        if is_weighted_product(self.product):
+        if weighted and not is_out:
             weight_row = QHBoxLayout()
             weight_row.setContentsMargins(0, 2, 0, 0)
-            weight_row.setSpacing(2)
+            weight_row.setSpacing(4)
             for label, weight in (("¼", 0.25), ("½", 0.5), ("¾", 0.75), ("1 ك", 1.0)):
                 weight_btn = QPushButton(label)
+                weight_btn.setObjectName("weightChip")
                 weight_btn.setToolTip(f"إضافة {label} كيلو")
-                weight_btn.setProperty("variant", "outline")
-                weight_btn.setFixedHeight(24)
+                weight_btn.setCursor(Qt.PointingHandCursor)
                 weight_btn.clicked.connect(
                     lambda _, value=weight: self.on_click_callback(self.product, value)
                 )
                 weight_row.addWidget(weight_btn)
             layout.addLayout(weight_row)
 
-        self._apply_card_style(is_out)
-
-    def _apply_card_style(self, is_out: bool):
-        if is_out:
-            self.setStyleSheet(
-                """
-                QFrame#squareProductCard {
-                    background-color: #fef2f2;
-                    border: 1.5px solid #fecaca;
-                    border-radius: 12px;
-                }
-                QLabel#squareCardTitle {
-                    font-weight: 700;
-                    font-size: 14px;
-                    color: #991b1b;
-                    background: transparent;
-                }
-                QLabel#squareCardPrice {
-                    font-weight: 800;
-                    font-size: 12px;
-                    color: #dc2626;
-                    background: #fee2e2;
-                    border: 1px solid #fca5a5;
-                    border-radius: 6px;
-                    padding: 3px 6px;
-                }
-                QLabel#squareCardStockOut {
-                    font-weight: 800;
-                    font-size: 11px;
-                    color: #dc2626;
-                    background: #fee2e2;
-                    border: 1px solid #fca5a5;
-                    border-radius: 6px;
-                    padding: 3px 6px;
-                }
-                """
-            )
-        else:
-            self.setStyleSheet(
-                """
-                QFrame#squareProductCard {
-                    background-color: #ffffff;
-                    border: 1.5px solid #e2e8f0;
-                    border-radius: 12px;
-                }
-                QFrame#squareProductCard:hover {
-                    background-color: #f8fafc;
-                    border: 1.5px solid #2563eb;
-                }
-                QFrame#squareProductCard:pressed {
-                    background-color: #eff6ff;
-                    border: 1.5px solid #1d4ed8;
-                }
-                QLabel#squareCardTitle {
-                    font-weight: 700;
-                    font-size: 14px;
-                    color: #0f172a;
-                    background: transparent;
-                }
-                QLabel#squareCardPrice {
-                    font-weight: 800;
-                    font-size: 12px;
-                    color: #1d4ed8;
-                    background: #eff6ff;
-                    border: 1px solid #bfdbfe;
-                    border-radius: 6px;
-                    padding: 3px 6px;
-                }
-                QLabel#squareCardStockOk {
-                    font-weight: 700;
-                    font-size: 11px;
-                    color: #047857;
-                    background: #ecfdf5;
-                    border: 1px solid #a7f3d0;
-                    border-radius: 6px;
-                    padding: 3px 6px;
-                }
-                QLabel#squareCardStockLow {
-                    font-weight: 700;
-                    font-size: 11px;
-                    color: #b45309;
-                    background: #fffbeb;
-                    border: 1px solid #fde68a;
-                    border-radius: 6px;
-                    padding: 3px 6px;
-                }
-                """
-            )
-
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             stock = float(self.product.get("stock_qty") or 0)
-            if stock <= 0:
-                return
-            if callable(self.on_click_callback):
+            if stock > 0 and callable(self.on_click_callback):
                 self.on_click_callback(self.product)
         super().mousePressEvent(event)
 
-    def _get_card_pixmap(self, image_path: Optional[str], category: str, width: int = 138, height: int = 76) -> QPixmap:
+    def _get_card_pixmap(self, image_path: Optional[str], category: str, width: int = 120, height: int = 60) -> QPixmap:
         if image_path and os.path.isfile(image_path):
             pm = QPixmap(image_path)
             if not pm.isNull():
                 return pm.scaled(width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-
         pm = QPixmap(width, height)
         pm.fill(Qt.transparent)
         painter = QPainter(pm)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QBrush(QColor("#f1f5f9")))
-        painter.setPen(QColor("#e2e8f0"))
-        painter.drawRoundedRect(2, 2, width - 4, height - 4, 8, 8)
-
-        icons = {
-            "مشروبات": "🥤",
-            "Drinks": "🥤",
-            "أطعمة": "🍟",
-            "Food": "🍟",
-            "Snacks": "🍟",
-            "مخبوزات": "🥐",
-            "Bakery": "🥐",
-            "منظفات": "🧼",
-            "Cleaning": "🧼",
-            "ألبان": "🥛",
-            "Dairy": "🥛",
-            "حلويات": "🍫",
-            "Sweets": "🍫",
-            "إلكترونيات": "🔌",
-        }
-        emoji = icons.get(category, "📦")
         font = painter.font()
-        font.setPointSize(28)
+        font.setPointSize(26)
         painter.setFont(font)
-        painter.setPen(QColor("#334155"))
-        painter.drawText(pm.rect(), Qt.AlignCenter, emoji)
+        painter.drawText(pm.rect(), Qt.AlignCenter, _CATEGORY_EMOJI.get(category, "📦"))
         painter.end()
         return pm
 
@@ -563,12 +460,23 @@ class MainWindow(QMainWindow):
         settings.set_value("theme", name)
         theme.apply_theme(QApplication.instance(), name)
         self._refresh_icons()
+        try:
+            self.dashboard_tab.refresh()
+        except Exception:
+            pass
 
     def _apply_language(self, lang):
         i18n.set_language(QApplication.instance(), lang)
         theme.apply_theme(QApplication.instance(), theme.current_theme())
         if hasattr(self, "pos_clock_label"):
             self._update_pos_clock()
+        for refresh in (getattr(getattr(self, "dashboard_tab", None), "refresh", None), self.refresh_cart):
+            try:
+                if refresh:
+                    refresh()
+            except Exception:
+                pass
+        i18n.translate_tree(self)
 
     _NAV_ICONS = {
         "pos": "cart",
@@ -889,24 +797,25 @@ class MainWindow(QMainWindow):
     # POS PAGE
     # ------------------------------------------------------------------
     def _build_pos_tab(self):
-        """Sale screen laid out per the Figma "POS — Sale screen" frame.
+        """Cashier screen, laid out like the FreshMart POS design.
 
-        Right-to-left order: main column (title, scan card, cart) → optional quick-products
-        drawer → order summary panel on the far side.
+        Products take the main area (search/scan bar, category chips, product grid) and
+        the cart sits in a fixed side panel with the totals, discount, cash received and
+        the Complete Sale button.
         """
         root = QWidget()
         root.setObjectName("clear")
         root_layout = QHBoxLayout(root)
-        root_layout.setContentsMargins(8, 8, 8, 8)
+        root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(16)
 
-        pos_container = QWidget()
-        pos_container.setObjectName("clear")
-        layout = QVBoxLayout(pos_container)
+        # ================= Products area =================
+        products_area = QWidget()
+        products_area.setObjectName("clear")
+        layout = QVBoxLayout(products_area)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
+        layout.setSpacing(12)
 
-        # ---- Top bar: title + date, quick actions
         top_bar = QHBoxLayout()
         top_bar.setSpacing(10)
         title_box = QVBoxLayout()
@@ -922,105 +831,74 @@ class MainWindow(QMainWindow):
         self._pos_clock_timer.timeout.connect(self._update_pos_clock)
         self._pos_clock_timer.start(30 * 1000)
 
-        self.quick_products_btn = QPushButton("المنتجات السريعة")
-        self.quick_products_btn.setProperty("variant", "ghost")
-        self._icon(self.quick_products_btn, "grid", "text", 18)
-        self.quick_products_btn.clicked.connect(self._toggle_quick_products_panel)
-
         self.fullscreen_btn = QPushButton("ملء الشاشة")
         self.fullscreen_btn.setObjectName("fullscreenToggleBtn")
         self.fullscreen_btn.setProperty("variant", "ghost")
         self._icon(self.fullscreen_btn, "maximize", "text", 18)
         self.fullscreen_btn.setToolTip("تفعيل وضع ملء الشاشة (F11)")
         self.fullscreen_btn.clicked.connect(self.toggle_full_screen)
-
         top_bar.addLayout(title_box)
         top_bar.addStretch()
         top_bar.addWidget(self.fullscreen_btn)
-        top_bar.addWidget(self.quick_products_btn)
         layout.addLayout(top_bar)
 
-        # ---- Scan card
+        # ---- Search / scan card
         scan_box = QFrame()
         scan_box.setObjectName("posCard")
         scan_layout = QVBoxLayout(scan_box)
-        scan_layout.setContentsMargins(20, 18, 20, 16)
+        scan_layout.setContentsMargins(16, 14, 16, 12)
         scan_layout.setSpacing(10)
 
         self.barcode_input = QLineEdit()
         self.barcode_input.setObjectName("barcodeInput")
-        self.barcode_input.setPlaceholderText("امسح الباركود أو اكتبه…")
+        self.barcode_input.setPlaceholderText("ابحث عن منتج أو امسح الباركود…")
         scan_action = self.barcode_input.addAction(QIcon(), QLineEdit.LeadingPosition)
         self._icon(scan_action, "scan", "primary", 22, kind="action")
         self.barcode_input.returnPressed.connect(self.on_scan_barcode)
         self.barcode_input.textChanged.connect(self._schedule_barcode_scan)
+        self.barcode_input.textChanged.connect(lambda _txt: self._filter_products_side())
         self.barcode_scan_timer.timeout.connect(self.on_scan_barcode)
 
         self.qty_input = QLineEdit("1")
         self.qty_input.setObjectName("qtyInput")
         self.qty_input.setAlignment(Qt.AlignCenter)
         self.qty_input.setPlaceholderText("الكمية")
-        self.qty_input.setFixedWidth(110)
+        self.qty_input.setToolTip("الكمية")
+        self.qty_input.setFixedWidth(90)
+        self.qty_input.returnPressed.connect(self.add_item_to_cart)
 
+        # The unit price comes from the stock page; it stays read-only and is shown
+        # in the hint line under the search bar.
         self.price_input = QLineEdit()
         self.price_input.setObjectName("priceInput")
-        self.price_input.setAlignment(Qt.AlignCenter)
-        self.price_input.setPlaceholderText("—")
         self.price_input.setReadOnly(True)
-        self.price_input.setFixedWidth(130)
-        self.price_input.setToolTip("السعر للقراءة فقط ويتم تعديله من صفحة المخزون")
+        self.price_input.setVisible(False)
 
         self.add_btn = QPushButton("إضافة للسلة")
         self.add_btn.setObjectName("addToCartBtn")
         self.add_btn.setProperty("variant", "primary")
-        self.add_btn.setFixedWidth(150)
+        self._icon(self.add_btn, "plus", "on_primary", 18)
         self.add_btn.clicked.connect(self.add_item_to_cart)
 
-        # Step progression on Enter key:
-        self.qty_input.returnPressed.connect(lambda: self.price_input.setFocus())
-        self.price_input.returnPressed.connect(self.add_item_to_cart)
-
-        def labeled(label_text, widget, stretch=0):
-            box = QVBoxLayout()
-            box.setSpacing(6)
-            lbl = QLabel(label_text)
-            lbl.setObjectName("fieldLabel")
-            box.addWidget(lbl)
-            box.addWidget(widget)
-            if widget is self.price_input:
-                self._price_field_label = lbl
-            return box, stretch
-
         scan_row = QHBoxLayout()
-        scan_row.setSpacing(12)
-        for box, stretch in (
-            labeled("الباركود", self.barcode_input, 1),
-            labeled("الكمية", self.qty_input),
-            labeled("سعر الوحدة", self.price_input),
-        ):
-            scan_row.addLayout(box, stretch)
-        add_box = QVBoxLayout()
-        add_box.addStretch()
-        add_box.addWidget(self.add_btn)
-        scan_row.addLayout(add_box)
+        scan_row.setSpacing(10)
+        scan_row.addWidget(self.barcode_input, 1)
+        scan_row.addWidget(self.qty_input)
+        scan_row.addWidget(self.add_btn)
         scan_layout.addLayout(scan_row)
 
-        # Secondary row: last scanned product on one side, weigh-by-amount on the other
         self.product_label = QLabel("المنتج: -")
         self.product_label.setObjectName("scanHint")
-
         self.amount_input = QLineEdit()
         self.amount_input.setObjectName("amountInput")
         self.amount_input.setPlaceholderText("المبلغ")
-        self.amount_input.setFixedWidth(110)
+        self.amount_input.setFixedWidth(100)
         self.amount_input.setToolTip("أدخل مبلغاً لحساب الوزن تلقائياً")
         self.amount_input.returnPressed.connect(self.add_weight_by_amount)
-
         self.amount_btn = QPushButton("حساب الوزن بالمبلغ")
         self.amount_btn.setObjectName("linkBtn")
         self.amount_btn.setCursor(Qt.PointingHandCursor)
         self.amount_btn.clicked.connect(self.add_weight_by_amount)
-
         hint_row = QHBoxLayout()
         hint_row.setSpacing(8)
         hint_row.addWidget(self.product_label, 1)
@@ -1028,89 +906,146 @@ class MainWindow(QMainWindow):
         hint_row.addWidget(self.amount_btn)
         scan_layout.addLayout(hint_row)
 
-        # ---- Cart card
-        cart_card = QFrame()
-        cart_card.setObjectName("posCard")
-        cart_layout = QVBoxLayout(cart_card)
-        cart_layout.setContentsMargins(0, 0, 0, 0)
-        cart_layout.setSpacing(0)
+        # ---- Category chips
+        self.category_chips_layout = QHBoxLayout()
+        self.category_chips_layout.setContentsMargins(0, 0, 0, 0)
+        self.category_chips_layout.setSpacing(6)
+        chips_host = QWidget()
+        chips_host.setObjectName("clear")
+        chips_host.setLayout(self.category_chips_layout)
+        chips_scroll = QScrollArea()
+        chips_scroll.setObjectName("chipScroll")
+        chips_scroll.setWidgetResizable(True)
+        chips_scroll.setFrameShape(QFrame.NoFrame)
+        chips_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        chips_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        chips_scroll.setFixedHeight(40)
+        chips_scroll.setWidget(chips_host)
+        scan_layout.addWidget(chips_scroll)
+        self.active_category = "الكل"
+        self._category_chips = []
+
+        # ---- Product grid (fixed price / by weight)
+        self.product_menu_tabs = QTabWidget()
+        self.product_menu_tabs.setObjectName("productTabs")
+        self.products_scroll, self.products_container, self.products_layout = self._create_product_grid()
+        self.weights_scroll, self.weights_container, self.weights_layout = self._create_product_grid()
+        self.product_menu_tabs.addTab(self.products_scroll, "منتجات بسعر ثابت")
+        self.product_menu_tabs.addTab(self.weights_scroll, "الكيلو والأوزان")
+        for grid_scroll in (self.products_scroll, self.weights_scroll):
+            grid_scroll.viewport().installEventFilter(self)
+
+        layout.addWidget(scan_box)
+        layout.addWidget(self.product_menu_tabs, 1)
+
+        # ================= Cart panel =================
+        cart_panel = QFrame()
+        cart_panel.setObjectName("cartPanel")
+        cart_panel.setFixedWidth(390)
+        self._summary_panel = cart_panel
+        panel_layout = QVBoxLayout(cart_panel)
+        panel_layout.setContentsMargins(0, 0, 0, 0)
+        panel_layout.setSpacing(0)
 
         cart_header = QHBoxLayout()
-        cart_header.setContentsMargins(20, 14, 20, 14)
-        cart_header.setSpacing(10)
+        cart_header.setContentsMargins(16, 14, 16, 12)
+        cart_header.setSpacing(8)
         cart_icon = QLabel()
-        self._icon(cart_icon, "cart", "text", 22, kind="pixmap")
+        self._icon(cart_icon, "cart", "primary", 20, kind="pixmap")
         cart_title = QLabel("السلة")
         cart_title.setObjectName("cartTitle")
         self.cart_count_badge = QLabel("0 أصناف")
-        self.cart_count_badge.setObjectName("countBadge")
-        self.cart_count_badge.setFixedHeight(24)
-
-        self.remove_cart_item_btn = QPushButton("حذف المحدد")
-        self.remove_cart_item_btn.setProperty("variant", "danger-soft")
-        self._icon(self.remove_cart_item_btn, "trash", "danger", 16)
-        self.remove_cart_item_btn.setToolTip("حذف عنصر واحد من السلة")
-        self.remove_cart_item_btn.clicked.connect(self.remove_selected_cart_item)
-
+        self.cart_count_badge.setObjectName("pill")
+        self.cart_count_badge.setProperty("tone", "green")
+        self.clear_btn = QPushButton("تفريغ")
+        self.clear_btn.setObjectName("cartClearBtn")
+        self._icon(self.clear_btn, "trash", "muted", 15)
+        self.clear_btn.setCursor(Qt.PointingHandCursor)
+        self.clear_btn.clicked.connect(self.clear_cart)
         cart_header.addWidget(cart_icon)
         cart_header.addWidget(cart_title)
         cart_header.addWidget(self.cart_count_badge)
         cart_header.addStretch()
-        cart_header.addWidget(self.remove_cart_item_btn)
-        cart_layout.addLayout(cart_header)
+        cart_header.addWidget(self.clear_btn)
+        panel_layout.addLayout(cart_header)
 
-        self.cart_table = QTableWidget(0, 6)
+        customer_row = QFrame()
+        customer_row.setObjectName("cartSection")
+        customer_layout = QHBoxLayout(customer_row)
+        customer_layout.setContentsMargins(16, 8, 16, 8)
+        customer_layout.setSpacing(8)
+        customer_icon = QLabel()
+        self._icon(customer_icon, "user", "muted", 16, kind="pixmap")
+        self.customer_combo = QComboBox()
+        self.customer_combo.setObjectName("customerCombo")
+        self.customer_combo.setToolTip("العميل")
+        customer_layout.addWidget(customer_icon)
+        customer_layout.addWidget(self.customer_combo, 1)
+        panel_layout.addWidget(customer_row)
+
+        # Cart lines: name + unit price, quantity stepper, line total, remove.
+        self.cart_table = QTableWidget(0, 7)
         self.cart_table.setObjectName("cartTable")
         self.cart_table.setHorizontalHeaderLabels([
-            "معرف المنتج",
-            "الباركود",
-            "المنتج",
-            "الكمية",
-            "السعر",
-            "الإجمالي",
+            "معرف المنتج", "الباركود", "المنتج", "الكمية", "السعر", "الإجمالي", "",
         ])
-        # The internal product id is only needed by the code, not by the cashier.
-        self.cart_table.setColumnHidden(0, True)
+        for hidden_col in (0, 1, 4):
+            self.cart_table.setColumnHidden(hidden_col, True)
+        self.cart_table.horizontalHeader().setVisible(False)
+        self.cart_table.verticalHeader().setVisible(False)
+        self.cart_table.verticalHeader().setDefaultSectionSize(58)
         self.cart_table.setShowGrid(False)
         self.cart_table.setFrameShape(QFrame.NoFrame)
-        self.cart_table.setAlternatingRowColors(False)
-        self.cart_table.verticalHeader().setVisible(False)
-        self.cart_table.verticalHeader().setDefaultSectionSize(54)
-        self.cart_table.horizontalHeader().setHighlightSections(False)
-        self.cart_table.horizontalHeader().setStretchLastSection(False)
-        self.cart_table.itemChanged.connect(self._on_cart_item_changed)
+        self.cart_table.setFocusPolicy(Qt.NoFocus)
         self.cart_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.cart_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.cart_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.cart_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.cart_table.itemChanged.connect(self._on_cart_item_changed)
         cart_header_view = self.cart_table.horizontalHeader()
         cart_header_view.setSectionResizeMode(2, cart_header_view.Stretch)
-        for col in (1, 3, 4, 5):
-            cart_header_view.setSectionResizeMode(col, cart_header_view.ResizeToContents)
-        cart_layout.addWidget(self.cart_table, 1)
+        for col, width in ((3, 104), (5, 78), (6, 34)):
+            cart_header_view.setSectionResizeMode(col, cart_header_view.Fixed)
+            self.cart_table.setColumnWidth(col, width)
 
-        layout.addWidget(scan_box)
-        layout.addWidget(cart_card, 1)
+        self.cart_empty_label = QLabel("السلة فارغة\nامسح باركود أو اضغط على منتج لإضافته")
+        self.cart_empty_label.setObjectName("cartEmpty")
+        self.cart_empty_label.setAlignment(Qt.AlignCenter)
+        self.cart_empty_label.setWordWrap(True)
 
-        # ---- Order summary panel
+        self._cart_stack = QStackedWidget()
+        self._cart_stack.addWidget(self.cart_empty_label)
+        self._cart_stack.addWidget(self.cart_table)
+        panel_layout.addWidget(self._cart_stack, 1)
+
+        # ---- Summary
         summary = QFrame()
-        summary.setObjectName("summaryPanel")
-        summary.setFixedWidth(360)
-        self._summary_panel = summary
-        payment_layout = QVBoxLayout(summary)
-        payment_layout.setContentsMargins(24, 24, 24, 24)
-        payment_layout.setSpacing(16)
+        summary.setObjectName("cartSummary")
+        s_layout = QVBoxLayout(summary)
+        s_layout.setContentsMargins(16, 12, 16, 14)
+        s_layout.setSpacing(8)
 
-        summary_title = QLabel("ملخص الطلب")
-        summary_title.setObjectName("summaryTitle")
-        payment_layout.addWidget(summary_title)
-
-        customer_lbl = QLabel("العميل")
-        customer_lbl.setObjectName("fieldLabel")
-        self.customer_combo = QComboBox()
-        customer_box = QVBoxLayout()
-        customer_box.setSpacing(6)
-        customer_box.addWidget(customer_lbl)
-        customer_box.addWidget(self.customer_combo)
-        payment_layout.addLayout(customer_box)
+        discount_row = QHBoxLayout()
+        discount_row.setSpacing(6)
+        discount_icon = QLabel()
+        self._icon(discount_icon, "tag", "muted", 15, kind="pixmap")
+        discount_key = QLabel("الخصم")
+        discount_key.setObjectName("summaryKey")
+        discount_row.addWidget(discount_icon)
+        discount_row.addWidget(discount_key)
+        discount_row.addStretch()
+        self._discount_pct = 0
+        self._discount_chips = {}
+        for pct in (0, 5, 10, 15):
+            chip = QPushButton(f"{pct}%")
+            chip.setObjectName("discountChip")
+            chip.setCheckable(True)
+            chip.setChecked(pct == 0)
+            chip.setCursor(Qt.PointingHandCursor)
+            chip.clicked.connect(lambda _, value=pct: self._apply_discount_pct(value))
+            self._discount_chips[pct] = chip
+            discount_row.addWidget(chip)
+        s_layout.addLayout(discount_row)
 
         def summary_line(key_text, value_label):
             row = QHBoxLayout()
@@ -1119,7 +1054,8 @@ class MainWindow(QMainWindow):
             row.addWidget(key)
             row.addStretch()
             row.addWidget(value_label)
-            payment_layout.addLayout(row)
+            s_layout.addLayout(row)
+            return key
 
         self.items_count_label = QLabel("0")
         self.items_count_label.setObjectName("summaryValue")
@@ -1128,124 +1064,109 @@ class MainWindow(QMainWindow):
         self.total_label = self.subtotal_label  # alias for backward compatibility
         self.discount_label = QLabel("0.00")
         self.discount_label.setObjectName("summaryDiscount")
-        summary_line("عدد الأصناف", self.items_count_label)
         summary_line("المجموع الفرعي", self.subtotal_label)
         summary_line("الخصم / التسوية", self.discount_label)
 
         divider = QFrame()
         divider.setObjectName("summaryDivider")
-        payment_layout.addWidget(divider)
+        s_layout.addWidget(divider)
 
-        # Editable final total (override / manual adjustment).
-        total_box = QFrame()
-        total_box.setObjectName("grandTotalBox")
-        total_layout = QVBoxLayout(total_box)
-        total_layout.setContentsMargins(20, 14, 20, 14)
-        total_layout.setSpacing(0)
-        total_lbl = QLabel("الصافي النهائي")
-        total_lbl.setObjectName("grandTotalLabel")
+        total_row = QHBoxLayout()
+        total_key = QLabel("الإجمالي")
+        total_key.setObjectName("grandTotalLabel")
         self.final_total_spin = QDoubleSpinBox()
         self.final_total_spin.setObjectName("grandTotalSpin")
         self.final_price_input = self.final_total_spin  # alias
         self.final_total_spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
-        self.final_total_spin.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
-        self.final_total_spin.setPrefix("")
+        self.final_total_spin.setAlignment(Qt.AlignTrailing | Qt.AlignVCenter)
         self.final_total_spin.setSuffix(" ج.م")
         self.final_total_spin.setDecimals(2)
         self.final_total_spin.setMaximum(9999999.99)
         self.final_total_spin.setValue(0.00)
         self.final_total_spin.setSingleStep(1.0)
-        self.final_total_spin.setEnabled(False)  # Lock until cart has items
+        self.final_total_spin.setEnabled(False)
         self.final_total_spin.setToolTip("يمكن تعديل الصافي يدوياً، ويُسجَّل الفرق كخصم")
         self.final_total_spin.valueChanged.connect(self._on_final_total_changed)
         self._final_total_overridden = False
-        total_layout.addWidget(total_lbl)
-        total_layout.addWidget(self.final_total_spin)
-        payment_layout.addWidget(total_box)
+        total_row.addWidget(total_key)
+        total_row.addStretch()
+        total_row.addWidget(self.final_total_spin, 1)
+        s_layout.addLayout(total_row)
 
-        payment_layout.addStretch()
+        cash_row = QHBoxLayout()
+        cash_row.setSpacing(8)
+        self.cash_received_input = QLineEdit()
+        self.cash_received_input.setObjectName("cashInput")
+        self.cash_received_input.setPlaceholderText("المبلغ المستلم (اختياري)")
+        cash_action = self.cash_received_input.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self._icon(cash_action, "wallet", "muted", 18, kind="action")
+        self.cash_received_input.textChanged.connect(self._update_change_label)
+        self.cash_received_input.returnPressed.connect(self.checkout)
+        self.change_label = QLabel("")
+        self.change_label.setObjectName("changeLabel")
+        cash_row.addWidget(self.cash_received_input, 1)
+        cash_row.addWidget(self.change_label)
+        s_layout.addLayout(cash_row)
 
-        # Receipt mode toggle ("طباعة الإيصال / بدون إيصال")
-        toggle_row = QFrame()
-        toggle_row.setObjectName("receiptToggleRow")
-        toggle_layout = QHBoxLayout(toggle_row)
-        toggle_layout.setContentsMargins(14, 10, 14, 10)
-        toggle_icon = QLabel()
-        self._icon(toggle_icon, "printer", "muted", 18, kind="pixmap")
+        self.checkout_btn = QPushButton("إتمام البيع  (F12)")
+        self.checkout_btn.setObjectName("checkoutBtn")
+        self.checkout_btn.setProperty("variant", "primary")
+        self._icon(self.checkout_btn, "check_circle", "on_primary", 20)
+        self.checkout_btn.setMinimumHeight(54)
+        self.checkout_btn.setCursor(Qt.PointingHandCursor)
+        self.checkout_btn.clicked.connect(self.checkout)
+        s_layout.addWidget(self.checkout_btn)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.setSpacing(8)
+        print_icon = QLabel()
+        self._icon(print_icon, "printer", "muted", 16, kind="pixmap")
         self.receipt_toggle = QCheckBox("طباعة الإيصال تلقائياً")
         self.receipt_toggle.setChecked(True)
         self.receipt_toggle.setObjectName("receiptModeToggle")
         self.receipt_toggle.setLayoutDirection(Qt.LeftToRight)
         self.receipt_toggle.setCursor(Qt.PointingHandCursor)
         self.receipt_toggle.toggled.connect(self._on_receipt_toggle_changed)
-        toggle_layout.addWidget(toggle_icon)
-        toggle_layout.addStretch()
-        toggle_layout.addWidget(self.receipt_toggle)
-        payment_layout.addWidget(toggle_row)
+        self.remove_cart_item_btn = QPushButton("حذف المحدد")
+        self.remove_cart_item_btn.setProperty("variant", "danger-soft")
+        self.remove_cart_item_btn.setToolTip("حذف عنصر واحد من السلة")
+        self.remove_cart_item_btn.clicked.connect(self.remove_selected_cart_item)
+        self.remove_cart_item_btn.setVisible(False)  # each cart line has its own remove button
+        bottom_row.addWidget(print_icon)
+        bottom_row.addWidget(self.receipt_toggle)
+        bottom_row.addStretch()
+        s_layout.addLayout(bottom_row)
 
-        self.checkout_btn = QPushButton("إتمام البيع  (F12)")
-        self.checkout_btn.setObjectName("checkoutBtn")
-        self.checkout_btn.setProperty("variant", "success")
-        self.checkout_btn.setMinimumHeight(60)
-        self.checkout_btn.clicked.connect(self.checkout)
-        payment_layout.addWidget(self.checkout_btn)
-
-        self.clear_btn = QPushButton("تفريغ السلة")
-        self.clear_btn.setProperty("variant", "danger-soft")
-        self.clear_btn.clicked.connect(self.clear_cart)
-        payment_layout.addWidget(self.clear_btn)
+        panel_layout.addWidget(summary)
 
         self.checkout_shortcut = QShortcut(QKeySequence(Qt.Key_F12), root)
         self.checkout_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
         self.checkout_shortcut.activated.connect(self.checkout)
 
-        # Product side panel (right) with Full Arabic Localization (RTL)
-        panel = QFrame()
-        panel.setObjectName("posCard")
-        panel.setFixedWidth(372)
-        panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(16, 16, 16, 16)
-        panel_layout.setSpacing(10)
-        panel_title = QLabel("المنتجات السريعة")
-        panel_title.setObjectName("cartTitle")
-        panel_layout.addWidget(panel_title)
+        root_layout.addWidget(products_area, 1)
+        root_layout.addWidget(cart_panel)
 
-        self.product_search_input = QLineEdit()
-        self.product_search_input.setPlaceholderText("بحث عن منتج (بالاسم أو الباركود)...")
-        self.product_search_input.textChanged.connect(lambda txt: self._filter_products_side(txt))
-        panel_layout.addWidget(self.product_search_input)
-
-        # Single category dropdown at the top of the product side panel.
-        self.category_combo = QComboBox()
-        self.category_combo.setPlaceholderText("اختر التصنيف")
-        self.category_combo.currentTextChanged.connect(self._on_category_changed)
-        panel_layout.addWidget(self.category_combo)
-
-        self.active_category = "الكل"
-
-        # Keep fixed-price quick items and kilo products in separate menus.
-        self.product_menu_tabs = QTabWidget()
-        self.products_scroll, self.products_container, self.products_layout = self._create_product_grid()
-        self.weights_scroll, self.weights_container, self.weights_layout = self._create_product_grid()
-        self.product_menu_tabs.addTab(self.products_scroll, "منتجات بسعر ثابت")
-        self.product_menu_tabs.addTab(self.weights_scroll, "الكيلو والأوزان")
-        panel_layout.addWidget(self.product_menu_tabs)
-        # The quick-products drawer is opt-in and does not consume POS space by default.
-        panel.setVisible(False)
-
-        root_layout.addWidget(pos_container, 1)
-        root_layout.addWidget(panel)
-        root_layout.addWidget(summary)
-
-        # store references
-        self._products_panel = panel
         self._products_layout = self.products_layout
         self._products_container = self.products_container
+        self._grid_cols = 0
 
-        # initial load
         self.load_products_side_panel()
-
+        self.refresh_cart()
         return root
+
+    def eventFilter(self, obj, event):
+        # Re-flow the product grid when its viewport is resized.
+        if event.type() == event.Resize and obj in (
+            getattr(self, "products_scroll", None) and self.products_scroll.viewport(),
+            getattr(self, "weights_scroll", None) and self.weights_scroll.viewport(),
+        ):
+            if self._grid_columns() != getattr(self, "_grid_cols", 0):
+                QTimer.singleShot(0, self._filter_products_side)
+        return super().eventFilter(obj, event)
+
+    def _grid_columns(self) -> int:
+        width = self.product_menu_tabs.width() - 24 if hasattr(self, "product_menu_tabs") else 0
+        return max(2, min(6, int(width / 172))) if width > 200 else 3
 
     def _update_pos_clock(self):
         days = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
@@ -1275,8 +1196,12 @@ class MainWindow(QMainWindow):
         scroll.setWidget(container)
         return scroll, container, grid
 
+    def _hide_quick_products_panel(self):
+        """Kept for older call sites; products are always visible on the cashier screen now."""
+        return
+
     def _refresh_pos_category_dropdown(self):
-        """Load distinct product categories into the POS category dropdown."""
+        """Rebuild the category chips above the product grid."""
         try:
             with self.db._connect() as conn:
                 rows = conn.execute(
@@ -1287,67 +1212,50 @@ class MainWindow(QMainWindow):
             categories = [str(row[0]).strip() for row in rows if row[0] and str(row[0]).strip()]
         except Exception:
             categories = []
+        categories = ["الكل"] + [c for c in categories if c != "الكل"]
+        if self.active_category not in categories:
+            self.active_category = "الكل"
 
-        categories = ["الكل"] + [category for category in categories if category != "الكل"]
-        current = self.active_category if self.active_category in categories else "الكل"
-        self.category_combo.blockSignals(True)
-        self.category_combo.clear()
-        self.category_combo.addItems(categories)
-        self.category_combo.setCurrentText(current)
-        self.category_combo.blockSignals(False)
-        self.active_category = current
-
-    def _toggle_quick_products_panel(self):
-        quick_panel = getattr(self, "_products_panel", None)
-        if quick_panel is not None:
-            quick_panel.setVisible(not quick_panel.isVisible())
-            self._set_pos_compact(quick_panel.isVisible())
-            if quick_panel.isVisible():
-                self.load_products_side_panel()
-
-    def _hide_quick_products_panel(self):
-        quick_panel = getattr(self, "_products_panel", None)
-        if quick_panel is not None:
-            quick_panel.setVisible(False)
-            self._set_pos_compact(False)
-
-    def _set_pos_compact(self, compact: bool):
-        """Give the quick-products drawer room by tightening the sale screen."""
-        if hasattr(self, "_summary_panel"):
-            self._summary_panel.setFixedWidth(300 if compact else 360)
-        if hasattr(self, "price_input"):
-            self._price_field_label.setVisible(not compact)
-            self.price_input.setVisible(not compact)
-        if hasattr(self, "quick_products_btn"):
-            self.quick_products_btn.setText("إخفاء المنتجات" if compact else "المنتجات السريعة")
-        if hasattr(self, "fullscreen_btn"):
-            self.fullscreen_btn.setVisible(not compact)
-        # Fold the sidebar while the drawer is open so the scan bar keeps its width.
-        if compact and not self.sidebar_collapsed:
-            self._sidebar_folded_for_drawer = True
-            self.toggle_sidebar()
-        elif not compact and getattr(self, "_sidebar_folded_for_drawer", False):
-            self._sidebar_folded_for_drawer = False
-            if self.sidebar_collapsed and self.width() >= 980:
-                self.toggle_sidebar()
+        while self.category_chips_layout.count():
+            item = self.category_chips_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self._category_chips = []
+        for name in categories:
+            chip = QPushButton(name)
+            chip.setObjectName("categoryChip")
+            chip.setCheckable(True)
+            chip.setChecked(name == self.active_category)
+            chip.setCursor(Qt.PointingHandCursor)
+            chip.setProperty("category", name)
+            chip.clicked.connect(lambda _, value=name: self._on_category_changed(value))
+            self.category_chips_layout.addWidget(chip)
+            self._category_chips.append(chip)
+        self.category_chips_layout.addStretch()
 
     def _on_category_changed(self, category: str):
-        """Filter the product grid immediately when the dropdown selection changes."""
         self.active_category = category or "الكل"
-        search_txt = self.product_search_input.text() if hasattr(self, "product_search_input") else ""
-        self._filter_products_side(search_txt, self.active_category)
+        for chip in getattr(self, "_category_chips", []):
+            chip.setChecked(chip.property("category") == self.active_category)
+        self._filter_products_side()
 
     def load_products_side_panel(self):
-        """Reload products from database and refresh dynamic category tabs and square cards grid."""
+        """Reload products from the database and refresh the chips and the grid."""
         try:
             products = self.db.list_products()
         except Exception:
             products = []
-
         self._all_products = products
+        self._barcode_index = {
+            str(p.get("barcode") or "").strip(): p for p in products if p.get("barcode")
+        }
         self._refresh_pos_category_dropdown()
-        search_txt = self.product_search_input.text() if hasattr(self, "product_search_input") else ""
-        self._filter_products_side(search_txt, getattr(self, "active_category", "الكل"))
+        self._filter_products_side()
+
+    def _pos_search_text(self) -> str:
+        if self.current_product is not None or not hasattr(self, "barcode_input"):
+            return ""
+        return self.barcode_input.text()
 
     def _is_weighted_product(self, product: dict) -> bool:
         return is_weighted_product(product)
@@ -1409,28 +1317,30 @@ class MainWindow(QMainWindow):
         return pm
 
     def _render_products(self, products: list):
-        """Render fixed-price and weighted products into their dedicated grids."""
+        """Render fixed-price and weighted products into their grids."""
+        cols = self._grid_columns()
+        self._grid_cols = cols
         groups = (
-            (self._products_layout, self.products_scroll, [p for p in products if not self._is_weighted_product(p)]),
-            (self.weights_layout, self.weights_scroll, [p for p in products if self._is_weighted_product(p)]),
+            (self._products_layout, [p for p in products if not self._is_weighted_product(p)]),
+            (self.weights_layout, [p for p in products if self._is_weighted_product(p)]),
         )
-        for grid, scroll, group_products in groups:
+        for grid, group_products in groups:
             while grid.count():
                 item = grid.takeAt(0)
                 widget = item.widget()
                 if widget:
                     widget.setParent(None)
                     widget.deleteLater()
+            for c in range(8):
+                grid.setColumnStretch(c, 1 if c < cols else 0)
 
             if not group_products:
                 empty = QLabel("لا توجد منتجات في هذه القائمة")
+                empty.setObjectName("gridEmpty")
                 empty.setAlignment(Qt.AlignCenter)
-                empty.setStyleSheet("color: #64748b; padding: 24px; font-weight: 600;")
-                grid.addWidget(empty, 0, 0, 1, 2)
+                grid.addWidget(empty, 0, 0, 1, cols)
                 continue
 
-            viewport_w = scroll.viewport().width()
-            cols = max(2, min(4, int((viewport_w - 8) / 175))) if viewport_w > 200 else 2
             for idx, product in enumerate(group_products):
                 grid.addWidget(
                     SquareProductCard(product, on_click_callback=self._select_product),
@@ -1438,13 +1348,12 @@ class MainWindow(QMainWindow):
                     idx % cols,
                 )
 
-    def _filter_products_side(self, text: str = "", category: Optional[str] = None):
-        """Filter product side panel items by active category tab and search query."""
+    def _filter_products_side(self, text: Optional[str] = None, category: Optional[str] = None):
+        """Filter the product grid by the active category chip and the search text."""
         if category is not None:
             self.active_category = category
         cat_filter = getattr(self, "active_category", "الكل")
-
-        txt = (text or "").strip().lower()
+        txt = (self._pos_search_text() if text is None else text or "").strip().lower()
         filtered = []
         for p in getattr(self, "_all_products", []):
             name = (p.get("name") or "").lower()
@@ -1455,16 +1364,13 @@ class MainWindow(QMainWindow):
             if txt and txt not in name and txt not in barcode and txt not in cat.lower():
                 continue
             filtered.append(p)
-
-        if hasattr(self, "category_combo") and self.category_combo.currentText() != cat_filter:
-            self.category_combo.blockSignals(True)
-            self.category_combo.setCurrentText(cat_filter)
-            self.category_combo.blockSignals(False)
-
+        self._filtered_products = filtered
         self._render_products(filtered)
 
-    def _format_cart_quantity(self, item: dict) -> str:
+    def _format_cart_quantity(self, item: dict, short: bool = False) -> str:
         qty = float(item.get("qty") or 0)
+        if short and item.get("is_weighted"):
+            return f"{qty:g} كجم"
         if not item.get("is_weighted"):
             return str(int(qty)) if qty.is_integer() else str(qty)
         labels = {0.25: "ربع كيلو", 0.5: "نصف كيلو", 0.75: "ثلاثة أرباع كيلو", 1.0: "كيلو", 2.0: "2 كيلو"}
@@ -1568,6 +1474,10 @@ class MainWindow(QMainWindow):
         """
         if preset_weight is not None:
             self._add_weighted_product(product, preset_weight)
+            return
+        if not self._is_weighted_product(product):
+            self._add_product_to_cart(product)
+            self.barcode_input.setFocus()
             return
         self.current_product = product
         self._hide_quick_products_panel()
@@ -2059,7 +1969,8 @@ class MainWindow(QMainWindow):
         """Submit scanner input after a short pause, without requiring Enter."""
         barcode = text.strip()
         self.barcode_scan_timer.stop()
-        if len(barcode) >= 6 and self.current_product is None:
+        if (len(barcode) >= 6 and self.current_product is None
+                and barcode in getattr(self, "_barcode_index", {})):
             self.barcode_scan_timer.start()
 
     def on_scan_barcode(self):
@@ -2069,11 +1980,21 @@ class MainWindow(QMainWindow):
 
         product = self.db.find_product_by_barcode(barcode)
         if not product:
+            # Not a barcode: treat it as a search. One match is added straight away.
+            matches = getattr(self, "_filtered_products", [])
+            if len(matches) == 1:
+                self._select_product(matches[0])
+                if not self._is_weighted_product(matches[0]):
+                    self.barcode_input.clear()
+                return
+            if matches:
+                return
             QMessageBox.warning(self, "غير موجود", "لم يتم العثور على المنتج بالباركود المدخل")
             self.barcode_input.selectAll()
             self.barcode_input.setFocus()
             return
 
+        self.barcode_scan_timer.stop()
         self.current_product = product
         self.product_label.setText(
             f"المنتج: {product['name']}  •  متاح: {product['stock_qty']}  •  {product['default_price']:.2f} ج.م"
@@ -2139,7 +2060,7 @@ class MainWindow(QMainWindow):
         self.barcode_input.setFocus()
 
     def refresh_cart(self):
-        # Update cart table rows and totals without altering individual unit prices
+        """Redraw the cart lines and the totals (unit prices are never changed here)."""
         self.cart_table.blockSignals(True)
         self.cart_table.setRowCount(len(self.cart))
         subtotal = 0.0
@@ -2149,56 +2070,198 @@ class MainWindow(QMainWindow):
             subtotal += row_subtotal
 
             self.cart_table.setItem(row, 0, QTableWidgetItem(str(item["product_id"])))
-            self.cart_table.setItem(row, 1, QTableWidgetItem(item["barcode"]))
-            self.cart_table.setItem(row, 2, QTableWidgetItem(item["name"]))
+            self.cart_table.setItem(row, 1, QTableWidgetItem(item.get("barcode") or ""))
+            self.cart_table.setItem(row, 4, QTableWidgetItem(f"{item['manual_price']:.2f}"))
+            # Visible columns are drawn by cell widgets; their items only carry the value.
+            for col, value in ((2, item["name"]), (3, self._format_cart_quantity(item)), (5, f"{row_subtotal:.2f}"), (6, "")):
+                cell = QTableWidgetItem("")
+                cell.setData(Qt.UserRole, value)
+                cell.setToolTip(value)
+                self.cart_table.setItem(row, col, cell)
 
-            qty_item = QTableWidgetItem(self._format_cart_quantity(item))
-            qty_item.setFlags(qty_item.flags() & ~Qt.ItemIsEditable)
-            self.cart_table.setItem(row, 3, qty_item)
+            # Name with unit price underneath
+            name_cell = QWidget()
+            name_cell.setObjectName("clear")
+            name_layout = QVBoxLayout(name_cell)
+            name_layout.setContentsMargins(12, 6, 4, 6)
+            name_layout.setSpacing(1)
+            name_lbl = QLabel(item["name"])
+            name_lbl.setObjectName("cartLineName")
+            unit = " / كجم" if item.get("is_weighted") else ""
+            price_lbl = QLabel(f"{item['manual_price']:.2f} ج.م{unit}")
+            price_lbl.setObjectName("cartLineMeta")
+            name_layout.addWidget(name_lbl)
+            name_layout.addWidget(price_lbl)
+            self.cart_table.setCellWidget(row, 2, name_cell)
 
-            price_item = QTableWidgetItem(f"{item['manual_price']:.2f}")
-            price_item.setFlags(price_item.flags() & ~Qt.ItemIsEditable)
-            price_item.setToolTip("السعر للقراءة فقط ويتم تعديله من صفحة المخزون")
-            self.cart_table.setItem(row, 4, price_item)
+            # Quantity stepper
+            qty_cell = QWidget()
+            qty_cell.setObjectName("clear")
+            qty_layout = QHBoxLayout(qty_cell)
+            qty_layout.setContentsMargins(0, 0, 0, 0)
+            qty_layout.setSpacing(4)
+            minus_btn = QPushButton("−")
+            minus_btn.setObjectName("qtyStepBtn")
+            plus_btn = QPushButton("+")
+            plus_btn.setObjectName("qtyStepBtn")
+            plus_btn.setProperty("tone", "primary")
+            for b in (minus_btn, plus_btn):
+                b.setFixedSize(26, 26)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setFocusPolicy(Qt.NoFocus)
+            minus_btn.clicked.connect(lambda _, r=row: self._step_cart_qty(r, -1))
+            plus_btn.clicked.connect(lambda _, r=row: self._step_cart_qty(r, 1))
+            qty_lbl = QLabel(self._format_cart_quantity(item, short=True))
+            qty_lbl.setObjectName("cartLineQty")
+            qty_lbl.setAlignment(Qt.AlignCenter)
+            qty_lbl.setMinimumWidth(30)
+            qty_layout.addWidget(minus_btn)
+            qty_layout.addWidget(qty_lbl, 1)
+            qty_layout.addWidget(plus_btn)
+            self.cart_table.setCellWidget(row, 3, qty_cell)
 
-            subtotal_item = QTableWidgetItem(f"{row_subtotal:.2f}")
-            subtotal_item.setFlags(subtotal_item.flags() & ~Qt.ItemIsEditable)
-            self.cart_table.setItem(row, 5, subtotal_item)
+            total_lbl = QLabel(f"{row_subtotal:.2f}")
+            total_lbl.setObjectName("cartLineTotal")
+            total_lbl.setAlignment(Qt.AlignCenter)
+            self.cart_table.setCellWidget(row, 5, total_lbl)
 
-        self.subtotal_label.setText(f"{subtotal:.2f}")
-        if hasattr(self, "items_count_label"):
-            self.items_count_label.setText(str(len(self.cart)))
-        if hasattr(self, "cart_count_badge"):
-            self.cart_count_badge.setText(f"{len(self.cart)} أصناف")
+            remove_btn = QPushButton("✕")
+            remove_btn.setObjectName("cartRemoveBtn")
+            remove_btn.setFixedSize(26, 26)
+            remove_btn.setCursor(Qt.PointingHandCursor)
+            remove_btn.setFocusPolicy(Qt.NoFocus)
+            remove_btn.setToolTip("حذف من السلة")
+            remove_btn.clicked.connect(lambda _, r=row: self._remove_cart_row(r))
+            holder = QWidget()
+            holder.setObjectName("clear")
+            holder_layout = QHBoxLayout(holder)
+            holder_layout.setContentsMargins(0, 0, 4, 0)
+            holder_layout.addWidget(remove_btn)
+            self.cart_table.setCellWidget(row, 6, holder)
 
-        # Dynamically enable/disable final total price input based on cart contents
-        if hasattr(self, 'final_total_spin'):
-            has_items = len(self.cart) > 0
-            self.final_total_spin.setEnabled(has_items)
-            if not has_items:
-                self._final_total_overridden = False
-                self.final_total_spin.blockSignals(True)
-                self.final_total_spin.setValue(0.00)
-                self.final_total_spin.blockSignals(False)
-                if hasattr(self, 'discount_label'):
-                    self.discount_label.setText("0.00")
-            elif not getattr(self, '_final_total_overridden', False):
-                self.final_total_spin.blockSignals(True)
-                self.final_total_spin.setValue(subtotal)
-                self.final_total_spin.blockSignals(False)
-                if hasattr(self, 'discount_label'):
-                    self.discount_label.setText("0.00")
-            else:
-                final_val = float(self.final_total_spin.value())
-                adjustment = round(subtotal - final_val, 2)
-                if hasattr(self, 'discount_label'):
-                    self.discount_label.setText(f"{adjustment:.2f}")
+        self.subtotal_label.setText(f"{subtotal:.2f} ج.م")
+        units = len(self.cart)
+        self.items_count_label.setText(str(units))
+        self.cart_count_badge.setText(f"{units} أصناف")
+        self.cart_count_badge.setVisible(units > 0)
+        self.clear_btn.setVisible(units > 0)
+        self._cart_stack.setCurrentIndex(1 if units else 0)
+
+        has_items = units > 0
+        self.final_total_spin.setEnabled(has_items)
+        self.final_total_spin.blockSignals(True)
+        if not has_items:
+            self._final_total_overridden = False
+            self._set_discount_chip(0)
+            self.final_total_spin.setValue(0.00)
+            self.discount_label.setText("0.00")
+        elif self._discount_pct:
+            final_val = round(subtotal * (1 - self._discount_pct / 100.0), 2)
+            self._final_total_overridden = True
+            self.final_total_spin.setValue(final_val)
+            self.discount_label.setText(f"-{subtotal - final_val:.2f} ج.م")
+        elif not self._final_total_overridden:
+            self.final_total_spin.setValue(subtotal)
+            self.discount_label.setText("0.00")
+        else:
+            adjustment = round(subtotal - float(self.final_total_spin.value()), 2)
+            self.discount_label.setText(f"-{adjustment:.2f}" if adjustment > 0 else f"{-adjustment:.2f}")
+        self.final_total_spin.blockSignals(False)
 
         self.cart_table.blockSignals(False)
+        self._update_change_label()
+        self._update_checkout_label()
+
+    def _cart_stock_for(self, product_id) -> float:
+        for p in getattr(self, "_all_products", []):
+            if p.get("id") == product_id:
+                return float(p.get("stock_qty") or 0)
+        try:
+            with self.db._connect() as conn:
+                row = conn.execute("SELECT stock_qty FROM Products WHERE id = ?", (product_id,)).fetchone()
+            return float(row[0] or 0) if row else 0.0
+        except Exception:
+            return float("inf")
+
+    def _step_cart_qty(self, row: int, direction: int):
+        if row < 0 or row >= len(self.cart):
+            return
+        item = self.cart[row]
+        step = 0.25 if item.get("is_weighted") else 1
+        new_qty = round(float(item["qty"]) + direction * step, 3)
+        if new_qty <= 0:
+            self._remove_cart_row(row)
+            return
+        if direction > 0 and new_qty > self._cart_stock_for(item["product_id"]) + 1e-9:
+            QMessageBox.warning(self, "مخزون غير كافٍ", "الكمية المطلوبة أكبر من المتاح في المخزن")
+            return
+        item["qty"] = new_qty
+        self.refresh_cart()
+
+    def _remove_cart_row(self, row: int):
+        if 0 <= row < len(self.cart):
+            self.cart.pop(row)
+            if not self.cart:
+                self._final_total_overridden = False
+            self.refresh_cart()
+
+    def _set_discount_chip(self, pct: int):
+        self._discount_pct = pct
+        for value, chip in getattr(self, "_discount_chips", {}).items():
+            chip.setChecked(value == pct)
+
+    def _apply_discount_pct(self, pct: int):
+        if not self.cart:
+            self._set_discount_chip(0)
+            return
+        self._set_discount_chip(pct)
+        self._final_total_overridden = pct > 0
+        self.refresh_cart()
+
+    def _update_checkout_label(self):
+        if not hasattr(self, "checkout_btn"):
+            return
+        total = float(self.final_total_spin.value()) if self.cart else 0.0
+        printing = self.receipt_toggle.isChecked() if hasattr(self, "receipt_toggle") else True
+        base = "إتمام البيع" if printing else "إتمام البيع بدون إيصال"
+        if self.cart:
+            self.checkout_btn.setText(f"{base} — {total:.2f} ج.م")
+        else:
+            self.checkout_btn.setText(f"{base}  (F12)")
+        self.checkout_btn.setEnabled(bool(self.cart))
+
+    def _cash_received(self) -> Optional[float]:
+        text = self.cash_received_input.text().strip().replace(",", ".") if hasattr(self, "cash_received_input") else ""
+        if not text:
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            return None
+
+    def _update_change_label(self, *_):
+        if not hasattr(self, "change_label"):
+            return
+        cash = self._cash_received()
+        total = float(self.final_total_spin.value()) if self.cart else 0.0
+        if cash is None or not self.cart:
+            self.change_label.setText("")
+            self.change_label.setProperty("tone", "")
+        elif cash + 1e-9 >= total:
+            self.change_label.setText(f"الباقي: {cash - total:.2f} ج.م")
+            self.change_label.setProperty("tone", "green")
+        else:
+            self.change_label.setText(f"ناقص: {total - cash:.2f} ج.م")
+            self.change_label.setProperty("tone", "red")
+        self.change_label.style().unpolish(self.change_label)
+        self.change_label.style().polish(self.change_label)
 
     def clear_cart(self):
         self.cart = []
         self._final_total_overridden = False
+        self._set_discount_chip(0)
+        if hasattr(self, "cash_received_input"):
+            self.cash_received_input.clear()
         self.refresh_cart()
 
     def remove_selected_cart_item(self):
@@ -2207,22 +2270,19 @@ class MainWindow(QMainWindow):
         if row < 0 or row >= len(self.cart):
             QMessageBox.warning(self, "اختيار", "يرجى تحديد عنصر من السلة أولاً")
             return
-        self.cart.pop(row)
-        self._final_total_overridden = False if not self.cart else self._final_total_overridden
-        self.refresh_cart()
+        self._remove_cart_row(row)
         if self.cart:
             self.cart_table.selectRow(min(row, len(self.cart) - 1))
 
     def _on_receipt_toggle_changed(self, checked: bool):
-        """Handle receipt mode toggle switch: updates button label and tooltips."""
+        """Receipt mode switch: updates the tooltip and the checkout button label."""
         if checked:
             self.receipt_toggle.setText("طباعة الإيصال تلقائياً")
             self.receipt_toggle.setToolTip("سيتم حفظ العملية وإرسال إيصال الفاتورة للطباعة فوراً")
-            self.checkout_btn.setText("إتمام البيع  (F12)")
         else:
             self.receipt_toggle.setText("بدون إيصال (حفظ فقط)")
             self.receipt_toggle.setToolTip("سيتم حفظ العملية في المخزون وقاعدة البيانات بدون طباعة إيصال")
-            self.checkout_btn.setText("إتمام البيع بدون إيصال  (F12)")
+        self._update_checkout_label()
 
     def _build_receipt_html(self, invoice: dict) -> str:
         """Generate full-width 80mm thermal receipt HTML template with edge-to-edge page scaling."""
@@ -2478,7 +2538,13 @@ class MainWindow(QMainWindow):
             discount = 0.0
             total = computed_subtotal
 
-        paid = total
+        cash = self._cash_received()
+        if cash is not None and cash + 1e-9 < total:
+            QMessageBox.warning(self, "مبلغ غير كافٍ", "المبلغ المستلم أقل من الإجمالي")
+            self.cash_received_input.setFocus()
+            self.cash_received_input.selectAll()
+            return
+        paid = cash if cash is not None else total
         customer_id = self.customer_combo.currentData()
         if customer_id == -1:
             customer_id = None
@@ -2559,6 +2625,9 @@ class MainWindow(QMainWindow):
             final_total = float(value)
             if len(self.cart) == 0:
                 return
+            self._set_discount_chip(0)
+            QTimer.singleShot(0, self._update_checkout_label)
+            QTimer.singleShot(0, self._update_change_label)
 
             if abs(final_total - computed_subtotal) < 0.001:
                 self._final_total_overridden = False
@@ -2592,6 +2661,9 @@ class MainWindow(QMainWindow):
                 self.discount_label.setText("0.00")
             if hasattr(self, 'amount_input'):
                 self.amount_input.clear()
+            if hasattr(self, 'cash_received_input'):
+                self.cash_received_input.clear()
+            self._set_discount_chip(0)
             self.current_product = None
         except Exception:
             pass
