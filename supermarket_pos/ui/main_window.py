@@ -42,8 +42,6 @@ from ui.user_admin_tab import UserAdminTab
 from utils.invoice_pdf import generate_invoice_pdf
 from utils.paths import APP_DIR
 from utils.products import is_weighted_product
-from licensing import LicenseCheckWorker, LicenseLockOverlay, LicenseManager
-from sync import SyncWorker
 
 
 class SquareProductCard(QFrame):
@@ -275,23 +273,13 @@ class MainWindow(QMainWindow):
         db,
         current_user,
         login_history_id=None,
-        license_manager=None,
         store_name="سوبرماركت الخير",
-        guest_mode=False,
-        guest_days_remaining=0,
     ):
         super().__init__()
         self.db = db
         self.current_user = current_user
         self.login_history_id = login_history_id
-        self.license_manager = license_manager or LicenseManager()
         self.store_name = store_name.strip() or "سوبرماركت الخير"
-        self.guest_mode = bool(guest_mode)
-        self.guest_days_remaining = int(guest_days_remaining)
-        self.guest_trial_timer = None
-        self.license_worker = None
-        self.license_overlay = None
-        self.sync_worker = None
         self.current_product = None
         self.cart = []
         self.barcode_scan_timer = QTimer(self)
@@ -337,10 +325,6 @@ class MainWindow(QMainWindow):
         self._build_shell()
         self._build_pages()
         self._apply_role_permissions()
-        self._start_license_heartbeat()
-        self._start_data_sync()
-        if self.guest_mode:
-            self._start_guest_trial_monitor()
 
         # Launch window maximized by default for responsive screen support
         self.showMaximized()
@@ -361,74 +345,6 @@ class MainWindow(QMainWindow):
             pass
 
         self.refresh_reports()
-
-    def _start_license_heartbeat(self):
-        if self.guest_mode:
-            self._set_license_locked(False)
-            return
-        credentials = self.license_manager.stored_credentials()
-        if not credentials:
-            self._set_license_locked(True)
-            return
-        self.license_worker = LicenseCheckWorker(
-            self.license_manager,
-            credentials[0],
-            credentials[1],
-        )
-        self.license_worker.checked.connect(
-            lambda state: self._set_license_locked(state.status in {"expired", "blocked", "offline_expired"})
-        )
-        self.license_worker.start()
-
-    def _start_data_sync(self):
-        if self.guest_mode:
-            return
-        credentials = self.license_manager.stored_credentials()
-        if not credentials:
-            return
-        self.sync_worker = SyncWorker(
-            self.db,
-            store_id=credentials[0],
-            token=self.license_manager.stored_token(),
-        )
-        self.sync_worker.start()
-
-    def _start_guest_trial_monitor(self):
-        self._update_guest_banner()
-        self.guest_trial_timer = QTimer(self)
-        self.guest_trial_timer.timeout.connect(self._update_guest_banner)
-        self.guest_trial_timer.start(60 * 1000)
-
-    def _update_guest_banner(self):
-        try:
-            self.guest_days_remaining = self.license_manager.guest_trial_days_remaining()
-        except (OSError, ValueError, TypeError, KeyError, UnicodeError):
-            self.guest_days_remaining = 0
-        if self.guest_days_remaining <= 0:
-            self._set_license_locked(True)
-            if self.guest_trial_timer is not None:
-                self.guest_trial_timer.stop()
-            return
-        self._set_license_locked(False)
-        if hasattr(self, "guest_banner"):
-            self.guest_banner.setText(
-                f"وضع الضيف التجريبي - متبقي {self.guest_days_remaining} أيام للاشتراك الكامل"
-            )
-
-    def _set_license_locked(self, locked):
-        if locked:
-            if self.license_overlay is None:
-                self.license_overlay = LicenseLockOverlay(self)
-            self.license_overlay.setGeometry(self.rect())
-            self.license_overlay.show()
-            self.license_overlay.raise_()
-        elif self.license_overlay is not None:
-            self.license_overlay.hide()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self.license_overlay is not None:
-            self.license_overlay.setGeometry(self.rect())
 
     # ------------------------------------------------------------------
     # Full Screen Toggle Handler (F11 / Button)
@@ -544,16 +460,6 @@ class MainWindow(QMainWindow):
         self.content = QFrame()
         content_layout = QVBoxLayout(self.content)
         content_layout.setContentsMargins(12, 12, 12, 12)
-
-        self.guest_banner = QLabel()
-        self.guest_banner.setObjectName("guestTrialBanner")
-        self.guest_banner.setAlignment(Qt.AlignCenter)
-        self.guest_banner.setStyleSheet(
-            "background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; "
-            "border-radius: 8px; padding: 8px; font-weight: 700;"
-        )
-        self.guest_banner.setVisible(self.guest_mode)
-        content_layout.addWidget(self.guest_banner)
 
         self.pages = QStackedWidget()
         content_layout.addWidget(self.pages)
@@ -843,10 +749,7 @@ class MainWindow(QMainWindow):
                     self.db,
                     new_user,
                     new_login_history_id,
-                    self.license_manager,
                     self.store_name,
-                    guest_mode=self.guest_mode,
-                    guest_days_remaining=self.guest_days_remaining,
                 )
                 mw.show()
                 self.close()
@@ -2833,12 +2736,6 @@ class MainWindow(QMainWindow):
         self.load_sales_analytics_report()
 
     def closeEvent(self, event):
-        if self.sync_worker and self.sync_worker.isRunning():
-            self.sync_worker.stop()
-            self.sync_worker.wait(2000)
-        if self.license_worker and self.license_worker.isRunning():
-            self.license_worker.stop()
-            self.license_worker.wait(2000)
         if self.login_history_id:
             self.db.log_logout(self.login_history_id)
         super().closeEvent(event)

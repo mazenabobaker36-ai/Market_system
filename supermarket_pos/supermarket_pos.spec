@@ -50,22 +50,7 @@ hidden_imports = [
     'ui.user_admin_tab',
     'ui.invoice_view_dialog',
     'ui.theme',
-    'licensing',
-    'licensing.manager',
-    'licensing.worker',
-    'licensing.ui',
-    'licensing.network',
-    'requests',
-    'sync',
-    'sync.worker',
-    'updater',
-    'updater.version',
-    'updater.worker',
-    'updater.ui',
-    'updater.updater',
 ]
-
-datas.append((str(SPECPATH / 'updater' / 'updater.py'), '.'))
 
 a = Analysis(
     ['main.py'],

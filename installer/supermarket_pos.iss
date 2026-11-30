@@ -14,7 +14,6 @@ AppId={{C7892310-84E1-4BE5-A2B0-04DE6BD34871}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-AppPublisherURL=https://preeminent-truffle-0ea26e.netlify.app/
 DefaultDirName={autopf}\SupermarketPOS
 DefaultGroupName={#MyAppName}
 OutputDir=..\dist_installer
@@ -39,8 +38,6 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Paths are relative to this script (installer\), and PyInstaller runs in supermarket_pos\.
 ; Main app folder contents
 Source: "..\supermarket_pos\dist\supermarket_pos\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Updater executable (PyInstaller --onefile output: supermarket_pos\dist\updater.exe)
-Source: "..\supermarket_pos\dist\updater.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; Shared installer icon used by shortcuts and the installed application folder.
 Source: "..\assets\app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
