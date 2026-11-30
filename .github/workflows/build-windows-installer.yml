@@ -35,7 +35,7 @@ jobs:
         working-directory: supermarket_pos
         run: |
           # Build the main onedir application first so its bundled assets are included.
-          pyinstaller --noconfirm --clean --onedir --windowed --name "supermarket_pos" supermarket_pos.spec
+          pyinstaller --noconfirm --clean supermarket_pos.spec
 
           if (!(Test-Path "dist\supermarket_pos\supermarket_pos.exe")) {
             throw "Main application executable was not generated at supermarket_pos\dist\supermarket_pos\supermarket_pos.exe"
