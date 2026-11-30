@@ -12,6 +12,8 @@ datas = [
     (str(SPECPATH / 'assets' / 'invoice_template.html'), 'assets'),
     (str(SPECPATH / 'assets' / 'styles.css'), 'assets'),
     (str(SPECPATH / 'assets' / 'app_icon.ico'), 'assets'),
+    (str(SPECPATH / 'assets' / 'fonts'), os.path.join('assets', 'fonts')),
+    (str(SPECPATH / 'assets' / 'ui'), os.path.join('assets', 'ui')),
 ]
 
 # Include seed database if it exists
@@ -28,6 +30,7 @@ hidden_imports = [
     'PyQt5.QtCore',
     'PyQt5.QtGui',
     'PyQt5.QtWidgets',
+    'PyQt5.QtSvg',
     'sqlite3',
     'qrcode',
     'PIL',
@@ -38,6 +41,7 @@ hidden_imports = [
     'utils.store_config',
     'utils.invoice_pdf',
     'utils.barcode_helper',
+    'utils.icons',
     'database.db_manager',
     'database.migrations',
     'ui.main_window',

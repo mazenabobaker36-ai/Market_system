@@ -1,18 +1,24 @@
+from PyQt5.QtGui import QFont, QFontDatabase
 from PyQt5.QtWidgets import QApplication
+
+from utils.paths import APP_DIR
 
 
 RETAIL_QSS = r"""
 /* ============================================================
-   RETAIL POS — Complete QSS Theme
+   RETAIL POS — Complete QSS Theme (matches the Figma "POS Tokens")
    Palette:
-     App BG       #eef2f6
-     White Card   #ffffff
-     Blue Primary #2563eb
-     Blue Active  #eff6ff
-     Sidebar BG   #ffffff
-     Text Dark    #0f172a
+     App BG       #f4f6fa
+     Surface      #ffffff
+     Surface Alt  #f8fafc
+     Primary      #2563eb
+     Primary Soft #eef4ff
+     Success      #16a34a
+     Danger       #dc2626
+     Text         #0f172a
      Text Muted   #64748b
-     Border       #e2e8f0
+     Border       #e4e8ef
+   Font: Cairo (bundled in assets/fonts)
    ============================================================ */
 
 /* ---------- Global Reset ---------- */
@@ -25,15 +31,15 @@ RETAIL_QSS = r"""
 QWidget {
     background-color: #f8fafc;
     color: #0f172a;
-    font-family: 'Segoe UI', 'Inter', 'Tajawal', 'Arial', sans-serif;
-    font-size: 13px;
+    font-family: 'Cairo', 'Segoe UI', 'Tahoma', 'Arial', sans-serif;
+    font-size: 14px;
     outline: none;
     selection-background-color: #dbeafe;
     selection-color: #1d4ed8;
 }
 
 QMainWindow, QDialog {
-    background: #f8fafc;
+    background: #f4f6fa;
 }
 
 QScrollBar:vertical {
@@ -69,9 +75,11 @@ QScrollBar::sub-line:horizontal { width: 0; }
    ============================================================ */
 QFrame#sidebar {
     background: #ffffff;
-    border-right: 2px solid #e8edf5;
+    border: none;
+    border-left: 1px solid #e4e8ef;
     border-radius: 0;
 }
+QFrame#sidebar QLabel { background: transparent; }
 
 QLabel#brandTitleLabel {
     font-size: 17px;
@@ -107,38 +115,43 @@ QLabel#menuSectionLabel {
 QPushButton#navMenuBtn {
     text-align: right;
     background: transparent;
-    color: #475569;
-    border: 1px solid transparent;
-    border-left: 3px solid transparent;
-    border-radius: 0;
-    padding: 9px 12px 9px 14px;
+    color: #64748b;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 14px;
     font-weight: 600;
-    font-size: 13px;
+    font-size: 14px;
 }
 QPushButton#navMenuBtn:hover {
     background: #f8fafc;
-    color: #1e293b;
-    border-left: 3px solid #bfdbfe;
+    color: #0f172a;
 }
 QPushButton#navMenuBtn:checked {
-    background: #eff6ff;
-    color: #1d4ed8;
+    background: #eef4ff;
+    color: #2563eb;
     font-weight: 700;
-    border-left: 3px solid #2563eb;
 }
 QPushButton#navMenuBtn:disabled {
     color: #cbd5e1;
-    border-left: 3px solid transparent;
 }
 
-QLabel#profileBadge {
+QFrame#profileCard {
     background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    padding: 10px 12px;
-    font-weight: 600;
-    color: #334155;
+    border: none;
+    border-radius: 12px;
 }
+QLabel#profileName { font-weight: 700; color: #0f172a; font-size: 14px; }
+QLabel#profileRole { color: #64748b; font-size: 12px; }
+QFrame#sidebar QLabel#profileAvatar {
+    background: #eef4ff;
+    border-radius: 18px;
+}
+QFrame#sidebar QLabel#brandLogo {
+    background: #2563eb;
+    border-radius: 12px;
+}
+QLabel#brandName { font-size: 16px; font-weight: 700; color: #0f172a; }
+QLabel#brandSub { font-size: 12px; color: #64748b; }
 
 QLabel#sidebarFooterLabel {
     color: #22c55e;
@@ -154,14 +167,14 @@ QLabel#sidebarFooterLabel {
    ============================================================ */
 QFrame#topHeaderCard {
     background: #ffffff;
-    border: 1px solid #e8edf5;
+    border: 1px solid #e4e8ef;
     border-radius: 10px;
     min-height: 52px;
 }
 
 QLineEdit#globalSearchInput {
     background: #f8fafc;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 8px;
     padding: 9px 12px;
     color: #334155;
@@ -177,7 +190,7 @@ QLineEdit#globalSearchInput::placeholder {
 
 QToolButton#iconGhostBtn {
     background: #f8fafc;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 8px;
     padding: 7px 9px;
     color: #475569;
@@ -191,7 +204,7 @@ QToolButton#iconGhostBtn:hover {
 
 QPushButton#profilePillBtn {
     background: #ffffff;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 999px;
     color: #1e293b;
     padding: 7px 14px;
@@ -222,13 +235,13 @@ QFrame#posLeftPanel,
 QFrame#posRightPanel,
 QFrame#posSummaryBox {
     background: #ffffff;
-    border: 1px solid #e8edf5;
+    border: 1px solid #e4e8ef;
     border-radius: 10px;
 }
 
 QGroupBox {
     background: #ffffff;
-    border: 1.5px solid #e8edf5;
+    border: 1.5px solid #e4e8ef;
     border-radius: 10px;
     margin-top: 16px;
     padding: 16px 12px 12px 12px;
@@ -352,12 +365,12 @@ QSpinBox,
 QDoubleSpinBox,
 QTextEdit {
     background: #f8fafc;
-    border: 1.5px solid #e2e8f0;
-    border-radius: 8px;
+    border: 1px solid #e4e8ef;
+    border-radius: 10px;
     padding: 9px 12px;
-    color: #1e293b;
-    font-size: 13px;
-    min-height: 16px;
+    color: #0f172a;
+    font-size: 14px;
+    min-height: 18px;
     selection-background-color: #dbeafe;
 }
 QLineEdit:focus,
@@ -382,7 +395,7 @@ QComboBox::drop-down {
 }
 QComboBox QAbstractItemView {
     background: #ffffff;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 8px;
     selection-background-color: #eff6ff;
     selection-color: #1d4ed8;
@@ -413,11 +426,10 @@ QPushButton {
     background: #64748b;
     color: #ffffff;
     border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 9px 16px;
+    border-radius: 10px;
+    padding: 10px 18px;
     font-weight: 700;
-    font-size: 13px;
-    letter-spacing: 0.2px;
+    font-size: 14px;
 }
 QPushButton:hover { background: #475569; }
 QPushButton:pressed { background: #334155; }
@@ -434,11 +446,29 @@ QPushButton[variant="primary"]:hover { background: #1d4ed8; }
 QPushButton[variant="primary"]:pressed { background: #1e40af; }
 
 QPushButton[variant="success"] {
-    background: #10b981;
+    background: #16a34a;
     color: #ffffff;
 }
-QPushButton[variant="success"]:hover { background: #059669; }
-QPushButton[variant="success"]:pressed { background: #047857; }
+QPushButton[variant="success"]:hover { background: #15803d; }
+QPushButton[variant="success"]:pressed { background: #166534; }
+
+QPushButton[variant="danger-soft"] {
+    background: #fef2f2;
+    color: #dc2626;
+}
+QPushButton[variant="danger-soft"]:hover { background: #fee2e2; }
+QPushButton[variant="danger-soft"]:pressed { background: #fecaca; }
+
+QPushButton[variant="ghost"] {
+    background: #ffffff;
+    color: #0f172a;
+    border: 1px solid #e4e8ef;
+}
+QPushButton[variant="ghost"]:hover {
+    background: #f8fafc;
+    border-color: #2563eb;
+    color: #2563eb;
+}
 
 QPushButton[variant="danger"] {
     background: #ef4444;
@@ -464,7 +494,7 @@ QPushButton[variant="dark"]:pressed { background: #020617; }
 QPushButton[variant="outline"] {
     background: transparent;
     color: #475569;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
 }
 QPushButton[variant="outline"]:hover {
     background: #f8fafc;
@@ -489,7 +519,7 @@ QPushButton#categoryTabBtn,
 QPushButton#payMethodBtn {
     background: #f8fafc;
     color: #475569;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 999px;
     padding: 6px 14px;
     font-weight: 600;
@@ -512,7 +542,7 @@ QPushButton#payMethodBtn:hover {
 QPushButton#reportPillBtn {
     background: #f8fafc;
     color: #475569;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 8px;
     padding: 7px 12px;
     font-weight: 700;
@@ -562,7 +592,7 @@ QPushButton#actionDeleteBtn:hover { background: #fecaca; }
    ============================================================ */
 QTableWidget {
     background: #ffffff;
-    border: 1px solid #e8edf5;
+    border: 1px solid #e4e8ef;
     border-radius: 10px;
     gridline-color: #f1f5f9;
     selection-background-color: #eff6ff;
@@ -581,7 +611,7 @@ QHeaderView::section {
     color: #64748b;
     padding: 10px 12px;
     border: none;
-    border-bottom: 1.5px solid #e8edf5;
+    border-bottom: 1.5px solid #e4e8ef;
     font-weight: 800;
     font-size: 11px;
     letter-spacing: 0.5px;
@@ -694,7 +724,7 @@ QLabel#qrPreview {
 /* POS Product Cards */
 QFrame#squareProductCard {
     background-color: #ffffff;
-    border: 1.5px solid #e2e8f0;
+    border: 1px solid #e4e8ef;
     border-radius: 12px;
 }
 QFrame#squareProductCard:hover {
@@ -797,7 +827,7 @@ QLabel#invoiceHeaderTitle {
 /* Compact shortcut cards */
 QFrame#shortcutCard {
     background: #ffffff;
-    border: 1px solid #e8edf5;
+    border: 1px solid #e4e8ef;
     border-radius: 10px;
 }
 
@@ -813,14 +843,20 @@ QFrame#activityItem {
    LOGIN DIALOG
    ============================================================ */
 QDialog#loginDialog {
-    background: #eef2f6;
-    border-radius: 16px;
+    background: #f4f6fa;
 }
 QFrame#loginCard {
     background: #ffffff;
-    border: 1.5px solid #e2e8f0;
-    border-radius: 16px;
+    border: 1px solid #e4e8ef;
+    border-radius: 20px;
 }
+QFrame#loginCard QLabel { background: transparent; }
+QFrame#loginCard QLabel#loginLogo { background: #2563eb; border-radius: 16px; }
+QLabel#loginTitle { font-size: 24px; font-weight: 700; color: #0f172a; }
+QLabel#loginSubtitle, QLabel#loginFootnote { color: #64748b; font-size: 14px; }
+QLabel#loginFootnote { font-size: 12px; }
+QLabel#fieldLabel { color: #64748b; font-size: 13px; font-weight: 600; }
+QFrame#loginCard QLineEdit { min-height: 28px; font-size: 15px; }
 
 /* ============================================================
    MISC
@@ -864,8 +900,170 @@ QProgressBar::chunk {
     background: #2563eb;
     border-radius: 4px;
 }
+
+/* ============================================================
+   POS SALE SCREEN (Figma: "POS — Sale screen")
+   ============================================================ */
+QWidget#clear { background: transparent; }
+QLabel#posTitle { font-size: 26px; font-weight: 700; color: #0f172a; background: transparent; }
+QLabel#posSubtitle { font-size: 13px; color: #64748b; background: transparent; }
+
+QFrame#posCard {
+    background: #ffffff;
+    border: 1px solid #e4e8ef;
+    border-radius: 16px;
+}
+QFrame#posCard QLabel, QFrame#posCard QCheckBox { background: transparent; }
+QFrame#posCard QLabel#fieldLabel { color: #64748b; font-size: 13px; font-weight: 600; }
+QLabel#cartTitle { font-size: 18px; font-weight: 700; color: #0f172a; }
+QFrame#posCard QLabel#countBadge {
+    background: #eef4ff;
+    color: #2563eb;
+    border-radius: 11px;
+    padding: 1px 10px;
+    font-size: 12px;
+    font-weight: 700;
+}
+QLabel#scanHint { color: #64748b; font-size: 13px; }
+
+QLineEdit#barcodeInput {
+    background: #ffffff;
+    border: 2px solid #2563eb;
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 16px;
+    min-height: 26px;
+}
+QLineEdit#qtyInput, QLineEdit#priceInput {
+    border-radius: 12px;
+    font-size: 17px;
+    font-weight: 700;
+    min-height: 26px;
+}
+QLineEdit#priceInput { color: #64748b; }
+QPushButton#addToCartBtn { border-radius: 12px; font-size: 15px; min-height: 30px; }
+QPushButton#linkBtn {
+    background: transparent;
+    color: #2563eb;
+    border: none;
+    padding: 4px 6px;
+    font-weight: 700;
+    font-size: 13px;
+}
+QPushButton#linkBtn:hover { color: #1d4ed8; text-decoration: underline; }
+QLineEdit#amountInput { padding: 5px 10px; min-height: 16px; font-size: 13px; }
+
+QTableWidget#cartTable {
+    background: #ffffff;
+    border: none;
+    border-top: 1px solid #e4e8ef;
+    border-radius: 0;
+    alternate-background-color: #ffffff;
+    font-size: 15px;
+    color: #0f172a;
+    gridline-color: transparent;
+}
+QTableWidget#cartTable::item {
+    padding: 0 12px;
+    border-bottom: 1px solid #eef1f5;
+}
+QTableWidget#cartTable::item:selected {
+    background: #eef4ff;
+    color: #0f172a;
+}
+QTableWidget#cartTable QHeaderView::section {
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 8px 12px;
+    border: none;
+    border-bottom: 1px solid #e4e8ef;
+}
+
+QFrame#summaryPanel {
+    background: #ffffff;
+    border: 1px solid #e4e8ef;
+    border-radius: 16px;
+}
+QFrame#summaryPanel QLabel, QFrame#summaryPanel QCheckBox { background: transparent; }
+QLabel#summaryTitle { font-size: 20px; font-weight: 700; color: #0f172a; }
+QLabel#summaryKey { font-size: 15px; color: #64748b; }
+QLabel#summaryValue { font-size: 16px; font-weight: 600; color: #0f172a; }
+QLabel#summaryDiscount { font-size: 16px; font-weight: 600; color: #dc2626; }
+QFrame#summaryDivider { background: #e4e8ef; border: none; max-height: 1px; min-height: 1px; }
+QFrame#grandTotalBox {
+    background: #eef4ff;
+    border: none;
+    border-radius: 14px;
+}
+QLabel#grandTotalLabel { color: #2563eb; font-size: 14px; font-weight: 600; }
+QDoubleSpinBox#grandTotalSpin {
+    background: transparent;
+    border: none;
+    color: #2563eb;
+    font-size: 34px;
+    font-weight: 700;
+    padding: 0;
+    min-height: 48px;
+}
+QDoubleSpinBox#grandTotalSpin:focus { background: #ffffff; border-radius: 10px; }
+QDoubleSpinBox#grandTotalSpin:disabled { color: #2563eb; }
+QDoubleSpinBox#grandTotalSpin::up-button, QDoubleSpinBox#grandTotalSpin::down-button { width: 0; border: none; }
+QLabel#grandTotalHint { color: #64748b; font-size: 12px; }
+
+QFrame#receiptToggleRow {
+    background: #ffffff;
+    border: 1px solid #e4e8ef;
+    border-radius: 12px;
+}
+QCheckBox#receiptModeToggle {
+    font-size: 14px;
+    font-weight: 600;
+    color: #0f172a;
+    padding: 0;
+    background: transparent;
+    border: none;
+    spacing: 12px;
+}
+QCheckBox#receiptModeToggle:hover, QCheckBox#receiptModeToggle:checked {
+    background: transparent;
+    border: none;
+    color: #0f172a;
+}
+QPushButton#checkoutBtn { font-size: 17px; border-radius: 12px; min-height: 40px; }
 """
 
 
+def _load_bundled_fonts() -> str:
+    """Register the bundled Cairo font files and return the family name to use."""
+    fonts_dir = APP_DIR / "assets" / "fonts"
+    family = ""
+    if fonts_dir.exists():
+        for font_file in sorted(fonts_dir.glob("*.ttf")):
+            font_id = QFontDatabase.addApplicationFont(str(font_file))
+            families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+            if families and not family:
+                family = families[0]
+    return family
+
+
+def _switch_indicator_qss() -> str:
+    """Toggle-switch look for the receipt checkbox (needs absolute image paths)."""
+    icons_dir = APP_DIR / "assets" / "ui"
+    on = (icons_dir / "switch_on.svg").as_posix()
+    off = (icons_dir / "switch_off.svg").as_posix()
+    return (
+        "QCheckBox#receiptModeToggle::indicator { width: 44px; height: 24px; border: none; background: transparent; }"
+        f"QCheckBox#receiptModeToggle::indicator:unchecked {{ image: url({off}); }}"
+        f"QCheckBox#receiptModeToggle::indicator:checked {{ image: url({on}); }}"
+    )
+
+
 def apply_bootstrap_theme(app: QApplication) -> None:
-    app.setStyleSheet(RETAIL_QSS)
+    family = _load_bundled_fonts()
+    if family:
+        font = QFont(family, 10)
+        font.setStyleStrategy(QFont.PreferAntialias)
+        app.setFont(font)
+    app.setStyleSheet(RETAIL_QSS + _switch_indicator_qss())
