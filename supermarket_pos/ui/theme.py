@@ -860,6 +860,18 @@ QLabel#loginSubtitle, QLabel#loginFootnote { color: #64748b; font-size: 14px; }
 QLabel#loginFootnote { font-size: 12px; }
 QLabel#fieldLabel { color: #64748b; font-size: 13px; font-weight: 600; }
 QFrame#loginCard QLineEdit { min-height: 28px; font-size: 15px; }
+QDialog#loginDialog { background: #ffffff; }
+QFrame#loginBrand { background: transparent; border: none; }
+QFrame#loginBrand QLabel { background: transparent; }
+QLabel#loginBrandTitle { color: #f8fafc; font-size: 30px; font-weight: 800; }
+QLabel#loginBrandText { color: #94a3b8; font-size: 15px; }
+QLabel#loginBrandFeature { color: #cbd5e1; font-size: 14px; font-weight: 600; }
+QFrame#loginFormSide { background: transparent; border: none; }
+QFrame#loginFormSide QLabel, QFrame#loginFormSide QCheckBox { background: transparent; }
+QFrame#loginFormSide QLabel#loginTitle { font-size: 26px; font-weight: 800; color: #0f172a; }
+QFrame#loginFormSide QLineEdit { min-height: 30px; font-size: 15px; border-radius: 10px; }
+QPushButton#loginButton { font-size: 16px; border-radius: 12px; }
+QCheckBox#loginShowPassword { font-size: 13px; color: #64748b; font-weight: 600; }
 
 /* ============================================================
    MISC
@@ -1113,6 +1125,7 @@ QLabel#pill {
 QLabel#pill[tone="green"] { background: #dbeafe; color: #1d4ed8; }
 QLabel#pill[tone="yellow"] { background: #fef3c7; color: #a16207; }
 QLabel#pill[tone="red"] { background: #fee2e2; color: #b91c1c; }
+QLabel#pill[tone="success"] { background: #d1fae5; color: #047857; }
 
 QFrame#cartPanel {
     background: #ffffff;
@@ -1276,6 +1289,77 @@ QLabel#quickActionText { font-size: 14px; font-weight: 700; color: #0f172a; back
 QLabel#rankBadge { background: #f1f5f9; color: #64748b; border-radius: 8px; font-weight: 700; font-size: 12px; }
 QFrame#activityItem { background: transparent; border: none; border-bottom: 1px solid #f1f5f9; border-radius: 0; }
 QLabel#activityText { font-size: 13px; font-weight: 600; color: #334155; }
+
+/* ============================================================
+   SHARED PAGE LOOK — FreshMart (all admin pages)
+   ============================================================ */
+QLabel#pageTitleLabel { font-size: 24px; font-weight: 800; color: #0f172a; background: transparent; }
+QLabel#pageSubtitleLabel { font-size: 13px; color: #64748b; background: transparent; }
+QFrame#pageCard, QFrame#invoicePreviewCard {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+QGroupBox {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    margin-top: 22px;
+    padding: 18px 14px 14px 14px;
+    font-size: 13px;
+    color: #0f172a;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 6px;
+    padding: 0 4px 4px 4px;
+    color: #0f172a;
+    font-weight: 800;
+    font-size: 14px;
+    background: transparent;
+}
+QTableWidget {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    gridline-color: transparent;
+    font-size: 13px;
+    color: #0f172a;
+}
+QTableWidget::item { padding: 0 12px; border-bottom: 1px solid #f1f5f9; }
+QTableWidget::item:selected { background: #eff6ff; color: #0f172a; }
+QTableWidget QHeaderView::section {
+    background: #f8fafc;
+    color: #64748b;
+    padding: 10px 12px;
+    border: none;
+    border-bottom: 1px solid #e2e8f0;
+    font-weight: 700;
+    font-size: 11px;
+}
+QTableWidget QPushButton {
+    padding: 4px 12px;
+    min-height: 0;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #e2e8f0;
+}
+QTableWidget QPushButton:hover { background: #e2e8f0; }
+QTableWidget QPushButton[variant="primary"], QTableWidget QPushButton#actionEditBtn {
+    background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe;
+}
+QTableWidget QPushButton[variant="primary"]:hover, QTableWidget QPushButton#actionEditBtn:hover { background: #dbeafe; }
+QTableWidget QPushButton[variant="danger"], QTableWidget QPushButton#actionDeleteBtn {
+    background: #fef2f2; color: #dc2626; border: 1px solid #fecaca;
+}
+QTableWidget QPushButton[variant="danger"]:hover, QTableWidget QPushButton#actionDeleteBtn:hover { background: #fee2e2; }
+QTableWidget QLabel { background: transparent; }
+QTableWidget QLabel#pill { margin: 0 6px; }
+QTabWidget::pane { border: none; background: transparent; }
+QGroupBox QLabel, QGroupBox QCheckBox { background: transparent; }
 """
 
 

@@ -87,14 +87,14 @@ def _translate_widget(w: QWidget) -> None:
     elif isinstance(w, QAbstractSpinBox) and hasattr(w, "suffix"):
         _swap(w, "suffix", w.suffix, w.setSuffix)
     elif isinstance(w, QGroupBox):
-        _swap(w, "title", w.title, w.setTitle)
+        _swap(w, "title", lambda: w.title().replace("&&", "&"), lambda t: w.setTitle(t.replace("&", "&&")))
     elif isinstance(w, QLineEdit):
         _swap(w, "ph", w.placeholderText, w.setPlaceholderText)
     if isinstance(w, QComboBox):
         _swap(w, "ph", w.placeholderText, w.setPlaceholderText)
     if isinstance(w, QTabWidget):
         for i in range(w.count()):
-            _swap(w, f"tab{i}", lambda i=i: w.tabText(i), lambda t, i=i: w.setTabText(i, t))
+            _swap(w, f"tab{i}", lambda i=i: w.tabText(i).replace("&&", "&"), lambda t, i=i: w.setTabText(i, t.replace("&", "&&")))
     if isinstance(w, QTableWidget):
         for i in range(w.columnCount()):
             item = w.horizontalHeaderItem(i)

@@ -607,15 +607,15 @@ class CashierWindow(QMainWindow):
     <table style="width: 100%; font-size: 12px;">
       <tr style="font-weight: 900; font-size: 13px;">
         <td>الإجمالي:</td>
-        <td style="text-align: left;">{total_val:.2f} ج.م</td>
+        <td style="text-align: left;">{total_val:.2f} ج.س</td>
       </tr>
       <tr>
         <td>المدفوع:</td>
-        <td style="text-align: left;">{paid_val:.2f} ج.م</td>
+        <td style="text-align: left;">{paid_val:.2f} ج.س</td>
       </tr>
       <tr>
         <td>الباقي:</td>
-        <td style="text-align: left;">{change_val:.2f} ج.م</td>
+        <td style="text-align: left;">{change_val:.2f} ج.س</td>
       </tr>
     </table>
     <div class="divider"></div>
@@ -705,9 +705,9 @@ class CashierWindow(QMainWindow):
                     "تمت العملية بنجاح",
                     f"✅ تم تأكيد البيع وإصدار الفاتورة رقم: {invoice_no}\n\n"
                     f"🖨️ تم إرسال الإيصال إلى الطابعة مباشرة.\n\n"
-                    f"• الصافي: {total:.2f} ج.م\n"
-                    f"• المدفوع: {paid:.2f} ج.م\n"
-                    f"• المتبقي: {change_amount:.2f} ج.م\n"
+                    f"• الصافي: {total:.2f} ج.س\n"
+                    f"• المدفوع: {paid:.2f} ج.س\n"
+                    f"• المتبقي: {change_amount:.2f} ج.س\n"
                     f"• نسخة PDF: {pdf_path}",
                 )
             else:
@@ -716,8 +716,8 @@ class CashierWindow(QMainWindow):
                     "تم الحفظ بنجاح",
                     f"✅ تم حفظ العملية بدون طباعة\n\n"
                     f"• رقم الفاتورة: {invoice_no}\n"
-                    f"• الصافي: {total:.2f} ج.م\n"
-                    f"• المدفوع: {paid:.2f} ج.م\n"
+                    f"• الصافي: {total:.2f} ج.س\n"
+                    f"• المدفوع: {paid:.2f} ج.س\n"
                     f"• نسخة PDF: {pdf_path}",
                 )
 

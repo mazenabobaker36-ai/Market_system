@@ -48,7 +48,7 @@ from utils.invoice_pdf import generate_invoice_pdf
 from utils.paths import APP_DIR
 from utils.products import is_weighted_product
 from utils import i18n, icons, settings
-from ui import theme
+from ui import kit, theme
 
 
 _CATEGORY_EMOJI = {
@@ -102,7 +102,7 @@ class SquareProductCard(QFrame):
         self.name_label = QLabel(name)
         self.name_label.setObjectName("productTileName")
         self.name_label.setWordWrap(True)
-        self.name_label.setToolTip(f"{name}\nالباركود: {barcode}\nالتصنيف: {cat}\nالسعر: {price:.2f} ج.م")
+        self.name_label.setToolTip(f"{name}\nالباركود: {barcode}\nالتصنيف: {cat}\nالسعر: {price:.2f} ج.س")
         layout.addWidget(self.name_label)
 
         self.category_label = QLabel(cat)
@@ -114,7 +114,7 @@ class SquareProductCard(QFrame):
         bottom.setContentsMargins(0, 0, 0, 0)
         bottom.setSpacing(6)
         unit = " / كجم" if weighted else ""
-        self.price_label = QLabel(f"{price:.2f} ج.م{unit}")
+        self.price_label = QLabel(f"{price:.2f} ج.س{unit}")
         self.price_label.setObjectName("productTilePrice")
         bottom.addWidget(self.price_label)
         bottom.addStretch()
@@ -249,6 +249,7 @@ class MainWindow(QMainWindow):
             pass
 
         self.refresh_reports()
+        kit.polish_tables(self)
 
     # ------------------------------------------------------------------
     # Full Screen Toggle Handler (F11 / Button)
@@ -460,17 +461,28 @@ class MainWindow(QMainWindow):
         settings.set_value("theme", name)
         theme.apply_theme(QApplication.instance(), name)
         self._refresh_icons()
-        try:
-            self.dashboard_tab.refresh()
-        except Exception:
-            pass
+        for refresh in (
+            getattr(getattr(self, "dashboard_tab", None), "refresh", None),
+            getattr(getattr(self, "stock_tab", None), "refresh_table", None),
+        ):
+            try:
+                if refresh:
+                    refresh()
+            except Exception:
+                pass
 
     def _apply_language(self, lang):
         i18n.set_language(QApplication.instance(), lang)
         theme.apply_theme(QApplication.instance(), theme.current_theme())
         if hasattr(self, "pos_clock_label"):
             self._update_pos_clock()
-        for refresh in (getattr(getattr(self, "dashboard_tab", None), "refresh", None), self.refresh_cart):
+        for refresh in (
+            getattr(getattr(self, "dashboard_tab", None), "refresh", None),
+            getattr(getattr(self, "stock_tab", None), "refresh_table", None),
+            getattr(getattr(self, "user_admin_tab", None), "refresh_users", None),
+            self.refresh_cart,
+            self.load_stock_report,
+        ):
             try:
                 if refresh:
                     refresh()
@@ -1079,7 +1091,7 @@ class MainWindow(QMainWindow):
         self.final_price_input = self.final_total_spin  # alias
         self.final_total_spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
         self.final_total_spin.setAlignment(Qt.AlignTrailing | Qt.AlignVCenter)
-        self.final_total_spin.setSuffix(" ج.م")
+        self.final_total_spin.setSuffix(" ج.س")
         self.final_total_spin.setDecimals(2)
         self.final_total_spin.setMaximum(9999999.99)
         self.final_total_spin.setValue(0.00)
@@ -1584,10 +1596,10 @@ class MainWindow(QMainWindow):
         price_spin.setReadOnly(True)
         price_spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
         price_spin.setToolTip("السعر للقراءة فقط ويتم تعديله من صفحة المخزون")
-        price_spin.setSuffix(" ج.م")
+        price_spin.setSuffix(" ج.س")
         price_spin.setStyleSheet("font-size: 15px; font-weight: bold; padding: 4px;")
 
-        subtotal_lbl = QLabel(f"{default_price:.2f} ج.م")
+        subtotal_lbl = QLabel(f"{default_price:.2f} ج.س")
         subtotal_lbl.setStyleSheet("font-size: 16px; font-weight: 900; color: #059669;")
 
         step3_layout.addRow("سعر الوحدة:", price_spin)
@@ -1597,7 +1609,7 @@ class MainWindow(QMainWindow):
         # Real-time subtotal calculation
         def _recalc():
             sub = price_spin.value() * qty_spin.value()
-            subtotal_lbl.setText(f"{sub:.2f} ج.م")
+            subtotal_lbl.setText(f"{sub:.2f} ج.س")
 
         qty_spin.valueChanged.connect(lambda _: _recalc())
         price_spin.valueChanged.connect(lambda _: _recalc())
@@ -1671,8 +1683,9 @@ class MainWindow(QMainWindow):
         # Tabbed container: Customers and Suppliers
         root = QWidget()
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(6,6,6,6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(12)
+        layout.addLayout(kit.page_header("العملاء والموردين", "إدارة بيانات العملاء والموردين"))
 
         tabs = QTabWidget()
 
@@ -1701,7 +1714,7 @@ class MainWindow(QMainWindow):
 
         # Customer form
         self.customer_form_box = QGroupBox("نموذج العميل")
-        form = QFormLayout(self.customer_form_box)
+        form = kit.FormGrid(self.customer_form_box, cols=2)
         self.customer_name_input = QLineEdit()
         self.customer_phone_input = QLineEdit()
         self.customer_email_input = QLineEdit()
@@ -1766,7 +1779,7 @@ class MainWindow(QMainWindow):
 
         # Supplier form
         self.supplier_form_box = QGroupBox("نموذج المورد")
-        sform = QFormLayout(self.supplier_form_box)
+        sform = kit.FormGrid(self.supplier_form_box, cols=3)
         self.supplier_company_input = QLineEdit()
         self.supplier_contact_input = QLineEdit()
         self.supplier_phone_input = QLineEdit()
@@ -1830,11 +1843,14 @@ class MainWindow(QMainWindow):
 
         stock_box = QGroupBox("تقرير المنتجات المنتهية وقليلة المخزون")
         stock_layout = QVBoxLayout(stock_box)
-        stock_btn = QPushButton("تحديث البيانات 🔄")
-        stock_btn.setProperty("variant", "primary")
+        stock_btn = QPushButton("تحديث البيانات")
+        stock_btn.setProperty("variant", "ghost")
+        self._icon(stock_btn, "refresh", "text", 16)
         stock_btn.clicked.connect(self.load_stock_report)
-        stock_layout.addWidget(stock_btn)
-        stock_layout.addSpacing(12)
+        stock_btn_row = QHBoxLayout()
+        stock_btn_row.addStretch()
+        stock_btn_row.addWidget(stock_btn)
+        stock_layout.addLayout(stock_btn_row)
 
         self.expiry_table = QTableWidget(0, 5)
         # improve table row height for readability
@@ -1848,10 +1864,9 @@ class MainWindow(QMainWindow):
         self.expiry_table.verticalHeader().setVisible(False)
         self.expiry_table.horizontalHeader().setStretchLastSection(True)
         self.expiry_table.setMinimumHeight(220)
-        stock_layout.addWidget(self.expiry_table)
+        stock_layout.addWidget(self.expiry_table, 1)
 
-        t1_layout.addWidget(stock_box)
-        t1_layout.addStretch()
+        t1_layout.addWidget(stock_box, 1)
         tabs.addTab(tab1, "المنتهية / منخفضة المخزون")
 
         # ----------------------- Tab 2: Login History ----------------------------
@@ -1862,7 +1877,7 @@ class MainWindow(QMainWindow):
 
         login_box = QGroupBox("سجل دخول وخروج المستخدمين")
         login_layout = QVBoxLayout(login_box)
-        login_btn = QPushButton("تحديث السجل 🔄")
+        login_btn = QPushButton("تحديث السجل")
         login_btn.setProperty("variant", "outline")
         login_btn.clicked.connect(self.load_login_logs)
         login_layout.addWidget(login_btn)
@@ -1879,10 +1894,9 @@ class MainWindow(QMainWindow):
         self.login_table.verticalHeader().setVisible(False)
         self.login_table.horizontalHeader().setStretchLastSection(True)
         self.login_table.setMinimumHeight(220)
-        login_layout.addWidget(self.login_table)
+        login_layout.addWidget(self.login_table, 1)
 
-        t2_layout.addWidget(login_box)
-        t2_layout.addStretch()
+        t2_layout.addWidget(login_box, 1)
         tabs.addTab(tab2, "سجل الدخول")
 
         # ----------------------- Tab 3: Sales & Analytics -----------------------
@@ -1907,7 +1921,7 @@ class MainWindow(QMainWindow):
         self.sales_end_date.setDate(QDate.currentDate())
         date_row.addWidget(self.sales_end_date)
 
-        load_sales_btn = QPushButton("تحميل تقرير المبيعات 📊")
+        load_sales_btn = QPushButton("تحميل تقرير المبيعات")
         load_sales_btn.setProperty("variant", "primary")
         load_sales_btn.clicked.connect(self.load_sales_analytics_report)
         date_row.addWidget(load_sales_btn)
@@ -1926,27 +1940,28 @@ class MainWindow(QMainWindow):
         self.sales_table.verticalHeader().setVisible(False)
         self.sales_table.horizontalHeader().setStretchLastSection(True)
         self.sales_table.setMinimumHeight(220)
-        sales_layout.addWidget(self.sales_table)
+        sales_layout.addWidget(self.sales_table, 1)
 
         cards_row = QHBoxLayout()
-        self.total_revenue_lbl = QLabel("إجمالي: 0.00 $")
+        self.total_revenue_lbl = QLabel("إجمالي: 0.00 ج.س")
         self.total_revenue_lbl.setObjectName("statValueLabel")
         cards_row.addWidget(self._summary_card("إجمالي المبيعات بالفترة", self.total_revenue_lbl))
         self.most_sold_lbl = QLabel("-")
-        cards_row.addWidget(self._summary_card("الأكثر مبيعاً 🟢", self.most_sold_lbl))
+        cards_row.addWidget(self._summary_card("الأكثر مبيعاً", self.most_sold_lbl))
         self.least_sold_lbl = QLabel("-")
-        cards_row.addWidget(self._summary_card("الأقل مبيعاً 🔴", self.least_sold_lbl))
+        cards_row.addWidget(self._summary_card("الأقل مبيعاً", self.least_sold_lbl))
 
         sales_layout.addLayout(cards_row)
 
-        t3_layout.addWidget(sales_box)
-        t3_layout.addStretch()
+        t3_layout.addWidget(sales_box, 1)
         tabs.addTab(tab3, "المبيعات والتحليلات")
 
         # container
         container = QWidget()
         outer = QVBoxLayout(container)
-        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setContentsMargins(4, 4, 4, 4)
+        outer.setSpacing(12)
+        outer.addLayout(kit.page_header("التقارير والمؤشرات", "المخزون والمبيعات وسجل الدخول"))
         outer.addWidget(tabs)
         return container
 
@@ -1997,7 +2012,7 @@ class MainWindow(QMainWindow):
         self.barcode_scan_timer.stop()
         self.current_product = product
         self.product_label.setText(
-            f"المنتج: {product['name']}  •  متاح: {product['stock_qty']}  •  {product['default_price']:.2f} ج.م"
+            f"المنتج: {product['name']}  •  متاح: {product['stock_qty']}  •  {product['default_price']:.2f} ج.س"
         )
         self.price_input.setText(f"{float(product['default_price']):.2f}")
         self.qty_input.setText("1")
@@ -2088,7 +2103,7 @@ class MainWindow(QMainWindow):
             name_lbl = QLabel(item["name"])
             name_lbl.setObjectName("cartLineName")
             unit = " / كجم" if item.get("is_weighted") else ""
-            price_lbl = QLabel(f"{item['manual_price']:.2f} ج.م{unit}")
+            price_lbl = QLabel(f"{item['manual_price']:.2f} ج.س{unit}")
             price_lbl.setObjectName("cartLineMeta")
             name_layout.addWidget(name_lbl)
             name_layout.addWidget(price_lbl)
@@ -2139,7 +2154,7 @@ class MainWindow(QMainWindow):
             holder_layout.addWidget(remove_btn)
             self.cart_table.setCellWidget(row, 6, holder)
 
-        self.subtotal_label.setText(f"{subtotal:.2f} ج.م")
+        self.subtotal_label.setText(f"{subtotal:.2f} ج.س")
         units = len(self.cart)
         self.items_count_label.setText(str(units))
         self.cart_count_badge.setText(f"{units} أصناف")
@@ -2159,7 +2174,7 @@ class MainWindow(QMainWindow):
             final_val = round(subtotal * (1 - self._discount_pct / 100.0), 2)
             self._final_total_overridden = True
             self.final_total_spin.setValue(final_val)
-            self.discount_label.setText(f"-{subtotal - final_val:.2f} ج.م")
+            self.discount_label.setText(f"-{subtotal - final_val:.2f} ج.س")
         elif not self._final_total_overridden:
             self.final_total_spin.setValue(subtotal)
             self.discount_label.setText("0.00")
@@ -2225,7 +2240,7 @@ class MainWindow(QMainWindow):
         printing = self.receipt_toggle.isChecked() if hasattr(self, "receipt_toggle") else True
         base = "إتمام البيع" if printing else "إتمام البيع بدون إيصال"
         if self.cart:
-            self.checkout_btn.setText(f"{base} — {total:.2f} ج.م")
+            self.checkout_btn.setText(f"{base} — {total:.2f} ج.س")
         else:
             self.checkout_btn.setText(f"{base}  (F12)")
         self.checkout_btn.setEnabled(bool(self.cart))
@@ -2248,10 +2263,10 @@ class MainWindow(QMainWindow):
             self.change_label.setText("")
             self.change_label.setProperty("tone", "")
         elif cash + 1e-9 >= total:
-            self.change_label.setText(f"الباقي: {cash - total:.2f} ج.م")
+            self.change_label.setText(f"الباقي: {cash - total:.2f} ج.س")
             self.change_label.setProperty("tone", "green")
         else:
-            self.change_label.setText(f"ناقص: {total - cash:.2f} ج.م")
+            self.change_label.setText(f"ناقص: {total - cash:.2f} ج.س")
             self.change_label.setProperty("tone", "red")
         self.change_label.style().unpolish(self.change_label)
         self.change_label.style().polish(self.change_label)
@@ -2440,20 +2455,20 @@ class MainWindow(QMainWindow):
       <table>
         <tr>
           <td>المجموع الفرعي:</td>
-          <td style="text-align: left;">{subtotal_val:.2f} ج.م</td>
+          <td style="text-align: left;">{subtotal_val:.2f} ج.س</td>
         </tr>
-        {f'<tr><td>الخصم / التسوية:</td><td style="text-align: left; color: red;">- {discount_val:.2f} ج.م</td></tr>' if discount_val > 0 else ''}
+        {f'<tr><td>الخصم / التسوية:</td><td style="text-align: left; color: red;">- {discount_val:.2f} ج.س</td></tr>' if discount_val > 0 else ''}
         <tr style="font-weight: 900; font-size: 13px;">
           <td style="border-top: 1px dashed #000000; padding-top: 3px;">الصافي الإجمالي:</td>
-          <td style="border-top: 1px dashed #000000; text-align: left; padding-top: 3px;">{total_val:.2f} ج.م</td>
+          <td style="border-top: 1px dashed #000000; text-align: left; padding-top: 3px;">{total_val:.2f} ج.س</td>
         </tr>
         <tr>
           <td>المدفوع:</td>
-          <td style="text-align: left;">{paid_val:.2f} ج.م</td>
+          <td style="text-align: left;">{paid_val:.2f} ج.س</td>
         </tr>
         <tr>
           <td>المتبقي:</td>
-          <td style="text-align: left;">{change_val:.2f} ج.م</td>
+          <td style="text-align: left;">{change_val:.2f} ج.س</td>
         </tr>
       </table>
     </div>
@@ -2577,9 +2592,9 @@ class MainWindow(QMainWindow):
                     "تمت العملية بنجاح",
                     f"✅ تم تأكيد البيع وإصدار الفاتورة رقم: {invoice_no}\n\n"
                     f"🖨️ تم إرسال الإيصال إلى الطابعة مباشرة.\n\n"
-                    f"• الصافي: {final_amt:.2f} ج.م\n"
-                    f"• المدفوع: {paid:.2f} ج.م\n"
-                    f"• المتبقي: {change_amount:.2f} ج.م\n"
+                    f"• الصافي: {final_amt:.2f} ج.س\n"
+                    f"• المدفوع: {paid:.2f} ج.س\n"
+                    f"• المتبقي: {change_amount:.2f} ج.س\n"
                     f"• نسخة PDF: {pdf_path}",
                 )
             else:
@@ -2588,8 +2603,8 @@ class MainWindow(QMainWindow):
                     "تم الحفظ بنجاح",
                     f"✅ تم حفظ العملية بدون طباعة\n\n"
                     f"• رقم الفاتورة: {invoice_no}\n"
-                    f"• الصافي: {final_amt:.2f} ج.م\n"
-                    f"• المدفوع: {paid:.2f} ج.م\n"
+                    f"• الصافي: {final_amt:.2f} ج.س\n"
+                    f"• المدفوع: {paid:.2f} ج.س\n"
                     f"• نسخة PDF: {pdf_path}",
                 )
 
@@ -3038,7 +3053,18 @@ class MainWindow(QMainWindow):
             for col, it in enumerate(items):
                 it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                 self.expiry_table.setItem(i, col, it)
-                it.setBackground(QBrush(QColor(bg_color)))
+            tone = {"#fef2f2": "red", "#fffbeb": "yellow"}.get(bg_color, "success")
+            items[4].setText("")
+            pill = QLabel(i18n.tr(status_text))
+            pill.setObjectName("pill")
+            pill.setProperty("tone", tone)
+            pill_holder = QWidget()
+            pill_layout = QHBoxLayout(pill_holder)
+            pill_layout.setContentsMargins(6, 0, 6, 0)
+            pill.setFixedHeight(22)
+            pill_layout.addWidget(pill, 0, Qt.AlignVCenter)
+            pill_layout.addStretch()
+            self.expiry_table.setCellWidget(i, 4, pill_holder)
 
         self.expiry_table.resizeColumnsToContents()
 
@@ -3083,7 +3109,7 @@ class MainWindow(QMainWindow):
         for i, r in enumerate(rows):
             self.sales_table.setItem(i, 0, QTableWidgetItem(r.get('invoice_no')))
             self.sales_table.setItem(i, 1, QTableWidgetItem(r.get('created_at')))
-            self.sales_table.setItem(i, 2, QTableWidgetItem(f"{r.get('total',0):.2f} $"))
+            self.sales_table.setItem(i, 2, QTableWidgetItem(f"{r.get('total',0):.2f} ج.س"))
             self.sales_table.setItem(i, 3, QTableWidgetItem(r.get('username') or '-'))
         self.sales_table.resizeColumnsToContents()
 
@@ -3111,7 +3137,7 @@ class MainWindow(QMainWindow):
             )
             sold = cur.fetchall()
 
-        self.total_revenue_lbl.setText(f"{total:.2f} $")
+        self.total_revenue_lbl.setText(f"{total:.2f} ج.س")
         if sold:
             top = sold[0]
             self.most_sold_lbl.setText(f"{top[0]} — {int(top[1])}")

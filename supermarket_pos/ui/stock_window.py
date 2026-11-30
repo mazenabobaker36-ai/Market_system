@@ -4,9 +4,12 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from ui import theme
+from utils import i18n
 from PyQt5.QtCore import QDate, QSize, Qt
 from PyQt5.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
+    QHeaderView,
     QAbstractItemView,
     QCheckBox,
     QComboBox,
@@ -496,7 +499,7 @@ class StockWindow(QWidget):
                 field, parsed = "stock_qty", float(value.replace(",", "."))
             elif item.column() == 5:
                 field, parsed = "default_price", float(
-                    value.replace("ج.م", "").replace(",", ".").strip()
+                    value.replace("ج.س", "").replace("ج.م", "").replace("SDG", "").replace(",", ".").strip()
                 )
             elif item.column() == 6:
                 field, parsed = "expiry_date", value or None
@@ -828,7 +831,7 @@ class StockWindow(QWidget):
                 QTableWidgetItem(p["name"]),
                 QTableWidgetItem(cat),
                 QTableWidgetItem(str(p["stock_qty"])),
-                QTableWidgetItem(f"{float(p['default_price']):.2f} ج.م"),
+                QTableWidgetItem(f"{float(p['default_price']):.2f} {'SDG' if i18n.is_en() else 'ج.س'}"),
                 QTableWidgetItem(expiry),
             ]
 
@@ -846,22 +849,21 @@ class StockWindow(QWidget):
                     item.setFlags(item.flags() | Qt.ItemIsEditable)
                 self.table.setItem(row_idx, col, item)
 
-            # Row color-coding based on stock availability
+            # Row colour-coding based on stock availability (kept readable in dark mode)
+            dark = theme.THEMES.get(theme.current_theme(), {}).get("dark", False)
             if stock_qty == 0:
-                bg = QBrush(QColor("#fef2f2"))
-                fg = QBrush(QColor("#b91c1c"))
+                tint, fg = QColor(239, 68, 68, 26), QColor("#fca5a5" if dark else "#b91c1c")
             elif stock_qty <= 5:
-                bg = QBrush(QColor("#fffbeb"))
-                fg = QBrush(QColor("#b45309"))
+                tint, fg = QColor(245, 158, 11, 30), QColor("#fcd34d" if dark else "#b45309")
             else:
-                bg = QBrush(QColor("#ffffff"))
-                fg = QBrush(QColor("#334155"))
-
-            for col in range(7):
-                self.table.item(row_idx, col).setBackground(bg)
-                self.table.item(row_idx, col).setForeground(fg)
+                tint, fg = None, None
+            if tint is not None:
+                for col in range(7):
+                    self.table.item(row_idx, col).setBackground(QBrush(tint))
+                    self.table.item(row_idx, col).setForeground(QBrush(fg))
 
         self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         self.table.blockSignals(False)
         self._on_table_selection_changed()
         self.apply_role_permissions()

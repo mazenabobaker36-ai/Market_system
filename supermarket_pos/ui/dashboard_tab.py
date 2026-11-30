@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
 from ui import theme
 from utils import i18n, icons
 
-CURRENCY = "ج.م"
+CURRENCY = "ج.س"
 
 _DAYS_AR = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 _DAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -47,7 +47,7 @@ _ACCENT = {
 
 
 def money(value) -> str:
-    unit = "EGP" if i18n.is_en() else CURRENCY
+    unit = "SDG" if i18n.is_en() else CURRENCY
     try:
         return f"{float(value):,.2f} {unit}"
     except (TypeError, ValueError):

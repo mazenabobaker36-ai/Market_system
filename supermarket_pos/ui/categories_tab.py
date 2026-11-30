@@ -46,7 +46,7 @@ class CategoriesTab(QWidget):
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
 
-        title = QLabel("🏷️ إدارة الأقسام والفئات")
+        title = QLabel("الأقسام والفئات")
         title.setObjectName("pageTitleLabel")
         subtitle = QLabel("إضافة وتعديل وحذف أقسام وتصنيفات المنتجات وتنظيم المخزون ونقاط البيع")
         subtitle.setObjectName("pageSubtitleLabel")
@@ -148,8 +148,9 @@ class CategoriesTab(QWidget):
         header.setSectionResizeMode(1, QHeaderView.Interactive)
         header.setSectionResizeMode(2, QHeaderView.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.Fixed)
         self.table.setColumnWidth(1, 160)
+        self.table.setColumnWidth(4, 150)
 
         root_layout.addWidget(self.table, 1)
 
